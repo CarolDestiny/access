@@ -1,0 +1,59 @@
+{
+    "cluster": {
+        "nodes": 5,
+        "seed": 42,
+        "election_timeout_ms": [150, 300],
+        "heartbeat_interval_ms": 50
+    },
+    "networks": {
+        "homogeneous": {
+            "delay_ms": 5,
+            "jitter_ms": 2
+        },
+        "heterogeneous": {
+            "latency_matrix_ms": [
+                [0, 5, 5, 120, 120],
+                [5, 0, 5, 120, 120],
+                [5, 5, 0, 120, 120],
+                [120, 120, 120, 0, 3],
+                [120, 120, 120, 3, 0]
+            ],
+            "jitter_ms": 2
+        }
+    },
+    "scenarios": {
+        "normal_writes": {
+            "network": "homogeneous",
+            "workload": { "writes": 100, "interval_ms": 10 },
+            "faults": [],
+            "max_time_ms": 10000
+        },
+        "leader_crash": {
+            "network": "homogeneous",
+            "workload": { "writes": 100, "interval_ms": 10 },
+            "faults": [
+                { "type": "crash_leader", "after_committed_writes": 10 }
+            ],
+            "max_time_ms": 10000
+        },
+        "network_partition": {
+            "network": "homogeneous",
+            "workload": { "writes": 100, "interval_ms": 10 },
+            "faults": [
+                {
+                    "type": "partition",
+                    "at_ms": 500,
+                    "groups": [[0, 1, 2], [3, 4]],
+                    "duration_ms": 800
+                }
+            ],
+            "max_time_ms": 10000
+        },
+        "heterogeneous_writes": {
+            "network": "heterogeneous",
+            "workload": { "writes": 100, "interval_ms": 10 },
+            "faults": [],
+            "max_time_ms": 10000
+        }
+    }
+}
