@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "simulator.hpp"
 
 #include <iostream>
 #include <string>
@@ -47,5 +48,36 @@ int main(int argc, char* argv[])
         }
 
         std::cout << "Config: " << config_path << '\n';
+
+        std::size_t scenario_count{};
+        if (!raftsim::config::get_scenario_count(scenario_count))
+        {
+                return 1;
+        }
+
+        for (std::size_t i = 0; i < scenario_count; ++i)
+        {
+                std::string_view scenario_name;
+                if (!raftsim::config::get_scenario_name(i, scenario_name))
+                {
+                        return 1;
+                }
+
+                raftsim::Simulator simulator;
+                if (!simulator.init(scenario_name))
+                {
+                        std::cerr << "Failed to initialize scenario: " << scenario_name << '\n';
+                        return 1;
+                }
+
+                std::cout << "Running scenario: " << scenario_name << '\n';
+                if (!simulator.exec())
+                {
+                        std::cerr << "Scenario failed: " << scenario_name << '\n';
+                        return 1;
+                }
+        }
+
+        (void)raftsim::config::unload();
         return 0;
 }

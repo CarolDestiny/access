@@ -11,6 +11,8 @@ add_executable(
         raftsim
         src/main.cpp
         src/config.cpp
+        src/scheduler.cpp
+        src/simulator.cpp
 )
 
 target_include_directories(raftsim PRIVATE include)
@@ -30,4 +32,23 @@ if(BUILD_TESTING)
         target_include_directories(raftsim_config_test PRIVATE include)
         target_link_libraries(raftsim_config_test PRIVATE nlohmann_json::nlohmann_json)
         add_test(NAME config COMMAND raftsim_config_test)
+
+        add_executable(
+                raftsim_scheduler_test
+                test/scheduler.cpp
+                src/scheduler.cpp
+        )
+        target_include_directories(raftsim_scheduler_test PRIVATE include)
+        add_test(NAME scheduler COMMAND raftsim_scheduler_test)
+
+        add_executable(
+                raftsim_simulator_test
+                test/simulator.cpp
+                src/config.cpp
+                src/scheduler.cpp
+                src/simulator.cpp
+        )
+        target_include_directories(raftsim_simulator_test PRIVATE include)
+        target_link_libraries(raftsim_simulator_test PRIVATE nlohmann_json::nlohmann_json)
+        add_test(NAME simulator COMMAND raftsim_simulator_test)
 endif()
