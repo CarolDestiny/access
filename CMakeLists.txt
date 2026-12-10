@@ -14,6 +14,7 @@ add_executable(
         src/scheduler.cpp
         src/simulator.cpp
         src/election_timeout_event.cpp
+        src/request_vote_event.cpp
 )
 
 target_include_directories(raftsim PRIVATE include)
@@ -49,6 +50,7 @@ if(BUILD_TESTING)
                 src/scheduler.cpp
                 src/simulator.cpp
                 src/election_timeout_event.cpp
+                src/request_vote_event.cpp
         )
         target_include_directories(raftsim_simulator_test PRIVATE include)
         target_link_libraries(raftsim_simulator_test PRIVATE nlohmann_json::nlohmann_json)
@@ -57,8 +59,37 @@ if(BUILD_TESTING)
         add_executable(
                 raftsim_election_timeout_event_test
                 test/election_timeout_event.cpp
+                src/config.cpp
+                src/scheduler.cpp
+                src/simulator.cpp
                 src/election_timeout_event.cpp
+                src/request_vote_event.cpp
         )
         target_include_directories(raftsim_election_timeout_event_test PRIVATE include)
+        target_link_libraries(raftsim_election_timeout_event_test PRIVATE nlohmann_json::nlohmann_json)
         add_test(NAME election_timeout_event COMMAND raftsim_election_timeout_event_test)
+
+        add_executable(
+                raftsim_request_vote_event_test
+                test/request_vote_event.cpp
+                src/config.cpp
+                src/scheduler.cpp
+                src/election_timeout_event.cpp
+                src/request_vote_event.cpp
+        )
+        target_include_directories(raftsim_request_vote_event_test PRIVATE include)
+        target_link_libraries(raftsim_request_vote_event_test PRIVATE nlohmann_json::nlohmann_json)
+        add_test(NAME request_vote_event COMMAND raftsim_request_vote_event_test)
+
+        if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+                get_filename_component(CXX_COMPILER_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+                set_tests_properties(
+                        config
+                        scheduler
+                        simulator
+                        election_timeout_event
+                        request_vote_event
+                        PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CXX_COMPILER_BIN}"
+                )
+        endif()
 endif()

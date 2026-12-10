@@ -2,20 +2,15 @@
 
 #include "config.hpp"
 #include "election_timeout_event.hpp"
+#include "request_vote_event.hpp"
 
-#include <cstddef>
 #include <iostream>
-#include <limits>
 #include <memory>
-#include <optional>
-#include <random>
-#include <typeinfo>
-#include <utility>
 
 namespace raftsim {
         class Simulator::StopEvent final : public scheduler::Event {
         public:
-                explicit StopEvent(scheduler::SimTime at) noexcept : Event{at}
+                explicit StopEvent(scheduler::SimTime at) noexcept : Event{scheduler::EventId::stop, at}
                 {
                 }
         };
@@ -50,7 +45,7 @@ namespace raftsim {
 
                 for (NodeId node = 0; node < node_count; ++node)
                 {
-                        if (!schedule_election_timeout(node, nodes_[static_cast<std::size_t>(node)].election_timer_generation))
+                        if (!events::send_election_timeout(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, node, nodes_[static_cast<std::size_t>(node)].election_timer_generation))
                         {
                                 return false;
                         }
@@ -93,69 +88,27 @@ namespace raftsim {
 
         Simulator::DispatchResult Simulator::dispatch(const scheduler::Event& event)
         {
-                if (const auto* stop_event = dynamic_cast<const StopEvent*>(&event))
+                switch (event.id)
                 {
-                        return handle_stop(*stop_event);
-                }
-                if (const auto* election_timeout_event = dynamic_cast<const events::ElectionTimeoutEvent*>(&event))
-                {
-                        return handle_election_timeout(*election_timeout_event);
+                        case scheduler::EventId::stop:
+                                return handle_stop(event);
+                        case scheduler::EventId::election_timeout:
+                                return events::handle_election_timeout(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                        case scheduler::EventId::request_vote_request:
+                        case scheduler::EventId::request_vote_response:
+                                return events::handle_request_vote(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                 }
 
-                std::cerr << "Unknown simulator event type: " << typeid(event).name() << '\n';
+                std::cerr << "Unknown event id\n";
                 return DispatchResult::failure;
         }
 
-        Simulator::DispatchResult Simulator::handle_election_timeout(const events::ElectionTimeoutEvent& event)
+        Simulator::DispatchResult Simulator::handle_stop(const scheduler::Event& event)
         {
-                if (event.node < 0 || static_cast<std::size_t>(event.node) >= nodes_.size())
+                if (event.id != scheduler::EventId::stop || dynamic_cast<const StopEvent*>(&event) == nullptr)
                 {
-                        std::cerr << "Election timeout references an invalid node\n";
                         return DispatchResult::failure;
                 }
-
-                const auto node_index = static_cast<std::size_t>(event.node);
-                if (event.generation != nodes_[node_index].election_timer_generation)
-                {
-                        return DispatchResult::continue_loop;
-                }
-
-                if (nodes_[node_index].current_term == std::numeric_limits<std::uint64_t>::max())
-                {
-                        std::cerr << "Election term overflow for node " << event.node << '\n';
-                        return DispatchResult::failure;
-                }
-
-                ++nodes_[node_index].current_term;
-                nodes_[node_index].role = NodeRole::candidate;
-                nodes_[node_index].voted_for = event.node;
-
-                std::cerr << "Node " << event.node << " started election for term " << nodes_[node_index].current_term << " at " << event.at.count() << " ms\n";
-                return DispatchResult::continue_loop;
-        }
-
-        bool Simulator::schedule_election_timeout(NodeId node, std::uint64_t generation)
-        {
-                if (node < 0 || static_cast<std::size_t>(node) >= nodes_.size())
-                {
-                        return false;
-                }
-
-                const auto seed = seed_ + static_cast<std::uint64_t>(node) * 0x9E3779B97F4A7C15ULL + generation;
-                std::mt19937_64 random{seed};
-                const auto min_count = election_timeout_min_.count();
-                const auto max_count = election_timeout_max_.count();
-                std::uniform_int_distribution<std::chrono::milliseconds::rep> distribution{min_count, max_count};
-                const auto delay = std::chrono::milliseconds{distribution(random)};
-                const auto at = scheduler_.now() + delay;
-
-                auto event = std::make_unique<events::ElectionTimeoutEvent>(at, node, generation);
-                return scheduler_.schedule(std::move(event));
-        }
-
-        Simulator::DispatchResult Simulator::handle_stop(const StopEvent& event)
-        {
-                (void)event;
                 return DispatchResult::stop_loop;
         }
 }

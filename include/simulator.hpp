@@ -1,6 +1,5 @@
 #pragma once
 
-#include "election_timeout_event.hpp"
 #include "node_state.hpp"
 #include "scheduler.hpp"
 #include "types.hpp"
@@ -31,10 +30,7 @@ private:
         };
 
         [[nodiscard]] DispatchResult dispatch(const scheduler::Event& event);
-        [[nodiscard]] DispatchResult handle_stop(const StopEvent& event);
-        [[nodiscard]] DispatchResult handle_election_timeout(const events::ElectionTimeoutEvent& event);
-
-        [[nodiscard]] bool schedule_election_timeout(NodeId node, std::uint64_t generation);
+        [[nodiscard]] DispatchResult handle_stop(const scheduler::Event& event);
 
         std::string scenario_name_;
         std::string network_name_;

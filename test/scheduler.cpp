@@ -12,7 +12,7 @@ namespace {
         using raftsim::scheduler::SimTime;
 
         struct TestEvent final : Event {
-                TestEvent(SimTime at, int event_tag) : Event{at}, tag{event_tag}
+                TestEvent(SimTime at, int event_tag) : Event{raftsim::scheduler::EventId::stop, at}, tag{event_tag}
                 {
                 }
 

@@ -15,7 +15,10 @@
 - 每个 `Simulator` 实例运行一场实验；需要运行多个场景时，为每个场景创建独立实例。
 - `exec()` 在 stop 事件结束循环，或事件处理失败时返回。
 - 模拟器为每个节点保存一个 `NodeState`，记录角色、当前任期、已投票节点和选举计时器 generation。
-- 初始化时会为配置中的每个节点安排选举超时。当前有效超时会使节点转为 Candidate、任期递增并投票给自身；generation 用于忽略过期超时。
+- 初始化时，Simulator 调用 [`send_election_timeout`](election_timeout_event.md#send_election_timeout) 为每个节点安排选举超时。
+- Simulator 根据集中定义的 `EventId` 分发事件；协议处理由 [选举超时事件](election_timeout_event.md) 和 [RequestVote 事件](request_vote_event.md)模块完成。
+- 选举超时使节点转为 Candidate、任期递增并投票给自身；generation 用于忽略过期超时。Candidate 通过 RequestVote 请求事件向其他节点请求投票；响应按网络基础延迟投递。节点每个任期最多投一票，Candidate 收到多数票后转为 Leader。
+- 当前投票请求尚未比较日志新旧，也未应用网络 jitter。
 
 ## 接口详情
 

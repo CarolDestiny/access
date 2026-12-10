@@ -1,0 +1,150 @@
+#include "request_vote_event.hpp"
+
+#include "config.hpp"
+#include "election_timeout_event.hpp"
+
+#include <iostream>
+#include <limits>
+#include <memory>
+
+namespace raftsim::events {
+        RequestVoteRequestEvent::RequestVoteRequestEvent(
+                scheduler::SimTime at,
+                std::uint64_t term,
+                NodeId candidate_id,
+                NodeId target_id,
+                scheduler::Scheduler& scheduler,
+                std::vector<NodeState>& nodes,
+                const std::string& network_name,
+                std::chrono::milliseconds election_timeout_min,
+                std::chrono::milliseconds election_timeout_max,
+                std::uint64_t seed
+        ) noexcept : scheduler::Event{scheduler::EventId::request_vote_request, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, candidate_id{candidate_id}, target_id{target_id}
+        {
+        }
+
+        RequestVoteResponseEvent::RequestVoteResponseEvent(
+                scheduler::SimTime at,
+                std::uint64_t term,
+                NodeId candidate_id,
+                NodeId voter_id,
+                bool vote_granted,
+                scheduler::Scheduler& scheduler,
+                std::vector<NodeState>& nodes,
+                const std::string& network_name,
+                std::chrono::milliseconds election_timeout_min,
+                std::chrono::milliseconds election_timeout_max,
+                std::uint64_t seed
+        ) noexcept : scheduler::Event{scheduler::EventId::request_vote_response, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, candidate_id{candidate_id}, voter_id{voter_id}, vote_granted{vote_granted}
+        {
+        }
+
+        bool send_request_vote(
+                scheduler::Scheduler& scheduler,
+                std::vector<NodeState>& nodes,
+                const std::string& network_name,
+                std::chrono::milliseconds election_timeout_min,
+                std::chrono::milliseconds election_timeout_max,
+                std::uint64_t seed,
+                NodeId candidate_id,
+                NodeId target_id,
+                std::uint64_t term
+        )
+        {
+                if (candidate_id < 0 || target_id < 0 || candidate_id == target_id || static_cast<std::size_t>(candidate_id) >= nodes.size() || static_cast<std::size_t>(target_id) >= nodes.size() || nodes[static_cast<std::size_t>(candidate_id)].current_term != term)
+                {
+                        return false;
+                }
+
+                std::chrono::milliseconds delay{};
+                if (!config::base_delay(network_name, candidate_id, target_id, delay))
+                {
+                        return false;
+                }
+                auto event = std::make_unique<RequestVoteRequestEvent>(scheduler.now() + delay, term, candidate_id, target_id, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed);
+                return scheduler.schedule(std::move(event));
+        }
+
+        bool handle_request_vote(const scheduler::Event& base_event)
+        {
+                if (!base_event.scheduler || !base_event.nodes || !base_event.network_name)
+                {
+                        return false;
+                }
+
+                if (base_event.id == scheduler::EventId::request_vote_request)
+                {
+                        const auto* event = dynamic_cast<const RequestVoteRequestEvent*>(&base_event);
+                        if (!event || event->candidate_id < 0 || event->target_id < 0 || static_cast<std::size_t>(event->candidate_id) >= event->nodes->size() || static_cast<std::size_t>(event->target_id) >= event->nodes->size())
+                        {
+                                return false;
+                        }
+
+                        auto& voter = (*event->nodes)[static_cast<std::size_t>(event->target_id)];
+                        bool vote_granted = false;
+                        if (event->term > voter.current_term)
+                        {
+                                voter.current_term = event->term;
+                                voter.role = NodeRole::follower;
+                                voter.voted_for.reset();
+                                voter.votes_received.clear();
+                        }
+                        if (event->term == voter.current_term && (!voter.voted_for || *voter.voted_for == event->candidate_id))
+                        {
+                                voter.voted_for = event->candidate_id;
+                                vote_granted = true;
+                                if (voter.election_timer_generation == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->target_id, voter.election_timer_generation + 1))
+                                {
+                                        return false;
+                                }
+                                ++voter.election_timer_generation;
+                        }
+
+                        std::chrono::milliseconds delay{};
+                        if (!config::base_delay(*event->network_name, event->target_id, event->candidate_id, delay))
+                        {
+                                return false;
+                        }
+                        auto response = std::make_unique<RequestVoteResponseEvent>(event->scheduler->now() + delay, voter.current_term, event->candidate_id, event->target_id, vote_granted, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed);
+                        return event->scheduler->schedule(std::move(response));
+                }
+
+                if (base_event.id == scheduler::EventId::request_vote_response)
+                {
+                        const auto* event = dynamic_cast<const RequestVoteResponseEvent*>(&base_event);
+                        if (!event || event->candidate_id < 0 || event->voter_id < 0 || static_cast<std::size_t>(event->candidate_id) >= event->nodes->size() || static_cast<std::size_t>(event->voter_id) >= event->nodes->size())
+                        {
+                                return false;
+                        }
+
+                        auto& candidate = (*event->nodes)[static_cast<std::size_t>(event->candidate_id)];
+                        if (event->term > candidate.current_term)
+                        {
+                                candidate.current_term = event->term;
+                                candidate.role = NodeRole::follower;
+                                candidate.voted_for.reset();
+                                candidate.votes_received.clear();
+                                return true;
+                        }
+                        if (candidate.role != NodeRole::candidate || candidate.current_term != event->term || !event->vote_granted)
+                        {
+                                return true;
+                        }
+                        candidate.votes_received.insert(event->voter_id);
+                        if (candidate.votes_received.size() >= event->nodes->size() / 2 + 1)
+                        {
+                                candidate.role = NodeRole::leader;
+                                candidate.voted_for = event->candidate_id;
+                                if (candidate.election_timer_generation == std::numeric_limits<std::uint64_t>::max())
+                                {
+                                        return false;
+                                }
+                                ++candidate.election_timer_generation;
+                                std::cerr << "Node " << event->candidate_id << " became leader for term " << event->term << '\n';
+                        }
+                        return true;
+                }
+
+                return false;
+        }
+}

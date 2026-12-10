@@ -3,22 +3,53 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
+
+namespace raftsim {
+        struct NodeState;
+}
 
 namespace raftsim::scheduler {
         using SimTime = std::chrono::milliseconds;
+        enum class EventId : std::uint32_t
+        {
+                stop = 0,
+                election_timeout = 1,
+                request_vote_request = 2,
+                request_vote_response = 3
+        };
         struct Event;
         using EventPtr = std::unique_ptr<Event>;
         class Scheduler;
 }
 
 struct raftsim::scheduler::Event {
-        explicit Event(raftsim::scheduler::SimTime event_at) noexcept : at{event_at}
+        Event(raftsim::scheduler::EventId event_id, raftsim::scheduler::SimTime event_at) noexcept : id{event_id}, at{event_at}
+        {
+        }
+        Event(
+                raftsim::scheduler::EventId event_id,
+                raftsim::scheduler::SimTime event_at,
+                raftsim::scheduler::Scheduler& event_scheduler,
+                std::vector<raftsim::NodeState>& event_nodes,
+                const std::string& event_network_name,
+                std::chrono::milliseconds timeout_min,
+                std::chrono::milliseconds timeout_max,
+                std::uint64_t event_seed
+        ) noexcept : id{event_id}, at{event_at}, scheduler{&event_scheduler}, nodes{&event_nodes}, network_name{&event_network_name}, election_timeout_min{timeout_min}, election_timeout_max{timeout_max}, seed{event_seed}
         {
         }
         virtual ~Event() = default;
 
+        const raftsim::scheduler::EventId id;
         const raftsim::scheduler::SimTime at;
+        raftsim::scheduler::Scheduler* scheduler{};
+        std::vector<raftsim::NodeState>* nodes{};
+        const std::string* network_name{};
+        std::chrono::milliseconds election_timeout_min{};
+        std::chrono::milliseconds election_timeout_max{};
+        std::uint64_t seed{};
 };
 
 class raftsim::scheduler::Scheduler {

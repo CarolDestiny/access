@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 
 namespace raftsim {
         enum class NodeRole : std::uint8_t;
@@ -22,4 +23,5 @@ struct raftsim::NodeState {
         std::uint64_t current_term{};
         std::optional<raftsim::NodeId> voted_for;
         std::uint64_t election_timer_generation{};
+        std::set<raftsim::NodeId> votes_received;
 };
