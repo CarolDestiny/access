@@ -75,37 +75,37 @@ namespace raftsim::events {
                 }
 
                 auto& candidate = (*event->nodes)[static_cast<std::size_t>(event->node)];
-                if (event->generation != candidate.election_timer_generation || candidate.role == NodeRole::leader)
+                if (event->generation != candidate.election_timer_generation() || candidate.role() == NodeRole::leader)
                 {
                         return true;
                 }
-                if (candidate.current_term == std::numeric_limits<std::uint64_t>::max() || candidate.election_timer_generation == std::numeric_limits<std::uint64_t>::max())
+                if (candidate.current_term() == std::numeric_limits<std::uint64_t>::max() || candidate.election_timer_generation() == std::numeric_limits<std::uint64_t>::max())
                 {
                         return false;
                 }
 
-                ++candidate.current_term;
-                candidate.role = NodeRole::candidate;
-                candidate.voted_for = event->node;
-                candidate.votes_received.clear();
-                candidate.votes_received.insert(event->node);
-                ++candidate.election_timer_generation;
-                if (!schedule_election_timeout(*event, event->node, candidate.election_timer_generation))
+                candidate.set_current_term(candidate.current_term() + 1);
+                candidate.set_role(NodeRole::candidate);
+                candidate.set_voted_for(event->node);
+                candidate.clear_votes();
+                candidate.record_vote(event->node);
+                candidate.increment_election_timer_generation();
+                if (!schedule_election_timeout(*event, event->node, candidate.election_timer_generation()))
                 {
                         return false;
                 }
 
-                std::cerr << "Node " << event->node << " started election for term " << candidate.current_term << " at " << event->at.count() << " ms\n";
-                if (candidate.votes_received.size() >= event->nodes->size() / 2 + 1)
+                std::cerr << "Node " << event->node << " started election for term " << candidate.current_term() << " at " << event->at.count() << " ms\n";
+                if (candidate.votes_received().size() >= event->nodes->size() / 2 + 1)
                 {
-                        candidate.role = NodeRole::leader;
+                        candidate.set_role(NodeRole::leader);
                         std::chrono::milliseconds heartbeat_interval{};
-                        return config::get_heartbeat_interval(heartbeat_interval) && send_heartbeat_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, heartbeat_interval, event->node, candidate.current_term);
+                        return config::get_heartbeat_interval(heartbeat_interval) && send_heartbeat_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, heartbeat_interval, event->node, candidate.current_term());
                 }
 
                 for (NodeId target = 0; target < static_cast<NodeId>(event->nodes->size()); ++target)
                 {
-                        if (target != event->node && !send_request_vote(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->node, target, candidate.current_term))
+                        if (target != event->node && !send_request_vote(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->node, target, candidate.current_term()))
                         {
                                 return false;
                         }

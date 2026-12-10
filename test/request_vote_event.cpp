@@ -81,10 +81,10 @@ namespace {
                 Scheduler scheduler;
                 std::vector<NodeState> nodes(5);
                 const std::string network_name{"uniform"};
-                nodes[0].role = NodeRole::candidate;
-                nodes[0].current_term = 1;
-                nodes[0].voted_for = 0;
-                nodes[0].votes_received.insert(0);
+                nodes[0].set_role(NodeRole::candidate);
+                nodes[0].set_current_term(1);
+                nodes[0].set_voted_for(0);
+                nodes[0].record_vote(0);
 
                 check(raftsim::events::send_request_vote(scheduler, nodes, network_name, SimTime{10}, SimTime{10}, 5, 0, 1, 1), "send RequestVote request");
                 check(!raftsim::events::send_request_vote(scheduler, nodes, network_name, SimTime{10}, SimTime{10}, 5, 0, 0, 1), "reject self-targeted request");
@@ -93,13 +93,13 @@ namespace {
                 std::unique_ptr<Event> event;
                 check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::request_vote_request, "pop RequestVote request");
                 check(raftsim::events::handle_request_vote(*event), "handle RequestVote request");
-                check(nodes[1].voted_for == 0 && nodes[1].election_timer_generation == 1, "voter grants one vote and resets timeout");
+                check(nodes[1].voted_for() == 0 && nodes[1].election_timer_generation() == 1, "voter grants one vote and resets timeout");
 
                 check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::request_vote_response, "pop RequestVote response");
                 std::unique_ptr<Event> timeout_event;
                 check(scheduler.pop_next(timeout_event) && timeout_event->id == raftsim::scheduler::EventId::election_timeout, "voter timeout is rescheduled");
                 check(raftsim::events::handle_request_vote(*event), "handle granted response");
-                check(nodes[0].role == NodeRole::candidate && nodes[0].votes_received.size() == 2, "candidate records the granted vote");
+                check(nodes[0].role() == NodeRole::candidate && nodes[0].votes_received().size() == 2, "candidate records the granted vote");
 
                 check(raftsim::events::send_request_vote(scheduler, nodes, network_name, SimTime{10}, SimTime{10}, 5, 0, 2, 1), "send second RequestVote request");
                 check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::request_vote_request, "pop second RequestVote request");
@@ -108,7 +108,7 @@ namespace {
                 {
                 }
                 check(event && raftsim::events::handle_request_vote(*event), "handle second granted response");
-                check(nodes[0].role == NodeRole::leader, "candidate becomes leader after majority");
+                check(nodes[0].role() == NodeRole::leader, "candidate becomes leader after majority");
         }
 }
 

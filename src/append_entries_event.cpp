@@ -40,7 +40,7 @@ namespace raftsim::events {
                         return false;
                 }
                 const auto& leader = nodes[static_cast<std::size_t>(leader_id)];
-                if (leader.role != NodeRole::leader || leader.current_term != term)
+                if (leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
                         return false;
                 }
@@ -57,7 +57,7 @@ namespace raftsim::events {
                 }
 
                 const auto& leader = (*event->nodes)[static_cast<std::size_t>(event->leader_id)];
-                if (leader.role != NodeRole::leader || leader.current_term != event->term)
+                if (leader.role() != NodeRole::leader || leader.current_term() != event->term)
                 {
                         return true;
                 }
@@ -120,7 +120,7 @@ namespace raftsim::events {
                         return false;
                 }
                 const auto& leader = nodes[static_cast<std::size_t>(leader_id)];
-                if (leader.role != NodeRole::leader || leader.current_term != term)
+                if (leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
                         return false;
                 }
@@ -150,21 +150,21 @@ namespace raftsim::events {
                         }
 
                         auto& follower = (*event->nodes)[static_cast<std::size_t>(event->follower_id)];
-                        bool success = event->term >= follower.current_term;
+                        bool success = event->term >= follower.current_term();
                         if (success)
                         {
-                                if (event->term > follower.current_term)
+                                if (event->term > follower.current_term())
                                 {
-                                        follower.current_term = event->term;
-                                        follower.voted_for.reset();
+                                        follower.set_current_term(event->term);
+                                        follower.set_voted_for(std::nullopt);
                                 }
-                                follower.role = NodeRole::follower;
-                                follower.votes_received.clear();
-                                if (follower.election_timer_generation == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->follower_id, follower.election_timer_generation + 1))
+                                follower.set_role(NodeRole::follower);
+                                follower.clear_votes();
+                                if (follower.election_timer_generation() == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->follower_id, follower.election_timer_generation() + 1))
                                 {
                                         return false;
                                 }
-                                ++follower.election_timer_generation;
+                                follower.increment_election_timer_generation();
                         }
 
                         std::chrono::milliseconds delay{};
@@ -172,7 +172,7 @@ namespace raftsim::events {
                         {
                                 return false;
                         }
-                        auto response = std::make_unique<AppendEntriesResponseEvent>(event->scheduler->now() + delay, follower.current_term, event->leader_id, event->follower_id, success, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed);
+                        auto response = std::make_unique<AppendEntriesResponseEvent>(event->scheduler->now() + delay, follower.current_term(), event->leader_id, event->follower_id, success, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed);
                         return event->scheduler->schedule(std::move(response));
                 }
 
@@ -185,12 +185,12 @@ namespace raftsim::events {
                         }
 
                         auto& leader = (*event->nodes)[static_cast<std::size_t>(event->leader_id)];
-                        if (event->term > leader.current_term)
+                        if (event->term > leader.current_term())
                         {
-                                leader.current_term = event->term;
-                                leader.role = NodeRole::follower;
-                                leader.voted_for.reset();
-                                leader.votes_received.clear();
+                                leader.set_current_term(event->term);
+                                leader.set_role(NodeRole::follower);
+                                leader.set_voted_for(std::nullopt);
+                                leader.clear_votes();
                         }
                         return true;
                 }

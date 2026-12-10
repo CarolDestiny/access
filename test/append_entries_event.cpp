@@ -82,8 +82,8 @@ namespace {
                 Scheduler scheduler;
                 std::vector<NodeState> nodes(4);
                 const std::string network_name{"uniform"};
-                nodes[2].role = NodeRole::leader;
-                nodes[2].current_term = 8;
+                nodes[2].set_role(NodeRole::leader);
+                nodes[2].set_current_term(8);
                 check(raftsim::events::send_heartbeat_timeout(scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7, SimTime{5}, 2, 8), "schedule immediate leader heartbeat");
 
                 std::unique_ptr<Event> event;
@@ -116,10 +116,10 @@ namespace {
                 Scheduler scheduler;
                 std::vector<NodeState> nodes(3);
                 const std::string network_name{"uniform"};
-                nodes[0].role = NodeRole::leader;
-                nodes[0].current_term = 3;
-                nodes[1].current_term = 2;
-                nodes[2].current_term = 1;
+                nodes[0].set_role(NodeRole::leader);
+                nodes[0].set_current_term(3);
+                nodes[1].set_current_term(2);
+                nodes[2].set_current_term(1);
 
                 check(raftsim::events::send_append_entries(scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7, 0, 1, 3), "send AppendEntries to one follower");
                 check(!raftsim::events::send_append_entries(scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7, 0, 0, 3), "reject self-targeted AppendEntries");
@@ -130,18 +130,18 @@ namespace {
                 const auto* request = dynamic_cast<const raftsim::events::AppendEntriesRequestEvent*>(event.get());
                 check(request && request->leader_id == 0 && request->follower_id == 1, "request names exactly one follower");
                 check(raftsim::events::handle_append_entries(*event), "handle AppendEntries request");
-                check(nodes[1].role == NodeRole::follower && nodes[1].current_term == 3 && nodes[1].election_timer_generation == 1, "follower adopts leader term and resets timeout");
-                check(nodes[2].current_term == 1 && nodes[2].election_timer_generation == 0, "other follower remains untouched");
+                check(nodes[1].role() == NodeRole::follower && nodes[1].current_term() == 3 && nodes[1].election_timer_generation() == 1, "follower adopts leader term and resets timeout");
+                check(nodes[2].current_term() == 1 && nodes[2].election_timer_generation() == 0, "other follower remains untouched");
 
                 check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::append_entries_response, "pop AppendEntries response");
                 const auto* response = dynamic_cast<const raftsim::events::AppendEntriesResponseEvent*>(event.get());
                 check(response && response->success && response->follower_id == 1, "response acknowledges this follower");
                 check(raftsim::events::handle_append_entries(*event), "handle AppendEntries response");
-                check(nodes[0].role == NodeRole::leader && nodes[0].current_term == 3, "leader remains leader for same-term response");
+                check(nodes[0].role() == NodeRole::leader && nodes[0].current_term() == 3, "leader remains leader for same-term response");
 
                 raftsim::events::AppendEntriesResponseEvent higher_term_response{scheduler.now(), 4, 0, 1, false, scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7};
                 check(raftsim::events::handle_append_entries(higher_term_response), "handle response with newer term");
-                check(nodes[0].role == NodeRole::follower && nodes[0].current_term == 4 && !nodes[0].voted_for, "leader steps down on a newer term");
+                check(nodes[0].role() == NodeRole::follower && nodes[0].current_term() == 4 && !nodes[0].voted_for(), "leader steps down on a newer term");
         }
 }
 

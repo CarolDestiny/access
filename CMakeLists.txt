@@ -16,6 +16,7 @@ add_executable(
         src/election_timeout_event.cpp
         src/request_vote_event.cpp
         src/append_entries_event.cpp
+        src/node_state.cpp
 )
 
 target_include_directories(raftsim PRIVATE include)
@@ -53,6 +54,7 @@ if(BUILD_TESTING)
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
                 src/append_entries_event.cpp
+        src/node_state.cpp
         )
         target_include_directories(raftsim_simulator_test PRIVATE include)
         target_link_libraries(raftsim_simulator_test PRIVATE nlohmann_json::nlohmann_json)
@@ -67,6 +69,7 @@ if(BUILD_TESTING)
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
                 src/append_entries_event.cpp
+        src/node_state.cpp
         )
         target_include_directories(raftsim_election_timeout_event_test PRIVATE include)
         target_link_libraries(raftsim_election_timeout_event_test PRIVATE nlohmann_json::nlohmann_json)
@@ -80,6 +83,7 @@ if(BUILD_TESTING)
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
                 src/append_entries_event.cpp
+        src/node_state.cpp
         )
         target_include_directories(raftsim_request_vote_event_test PRIVATE include)
         target_link_libraries(raftsim_request_vote_event_test PRIVATE nlohmann_json::nlohmann_json)
@@ -93,6 +97,7 @@ if(BUILD_TESTING)
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
                 src/append_entries_event.cpp
+        src/node_state.cpp
         )
         target_include_directories(raftsim_append_entries_event_test PRIVATE include)
         target_link_libraries(raftsim_append_entries_event_test PRIVATE nlohmann_json::nlohmann_json)

@@ -1,0 +1,146 @@
+#include "node_state.hpp"
+
+#include <utility>
+
+namespace raftsim {
+        NodeRole NodeState::role() const noexcept
+        {
+                return role_;
+        }
+
+        std::uint64_t NodeState::current_term() const noexcept
+        {
+                return current_term_;
+        }
+
+        const std::optional<NodeId>& NodeState::voted_for() const noexcept
+        {
+                return voted_for_;
+        }
+
+        std::uint64_t NodeState::election_timer_generation() const noexcept
+        {
+                return election_timer_generation_;
+        }
+
+        const std::set<NodeId>& NodeState::votes_received() const noexcept
+        {
+                return votes_received_;
+        }
+
+        const std::vector<NodeState::LogEntry>& NodeState::log() const noexcept
+        {
+                return log_;
+        }
+
+        std::uint64_t NodeState::commit_index() const noexcept
+        {
+                return commit_index_;
+        }
+
+        std::uint64_t NodeState::last_applied() const noexcept
+        {
+                return last_applied_;
+        }
+
+        const std::vector<std::uint64_t>& NodeState::next_index() const noexcept
+        {
+                return next_index_;
+        }
+
+        const std::vector<std::uint64_t>& NodeState::match_index() const noexcept
+        {
+                return match_index_;
+        }
+
+        void NodeState::set_role(NodeRole role) noexcept
+        {
+                role_ = role;
+        }
+
+        void NodeState::set_current_term(std::uint64_t term) noexcept
+        {
+                current_term_ = term;
+        }
+
+        void NodeState::set_voted_for(std::optional<NodeId> node) noexcept
+        {
+                voted_for_ = node;
+        }
+
+        void NodeState::set_election_timer_generation(std::uint64_t generation) noexcept
+        {
+                election_timer_generation_ = generation;
+        }
+
+        void NodeState::increment_election_timer_generation() noexcept
+        {
+                ++election_timer_generation_;
+        }
+
+        void NodeState::clear_votes() noexcept
+        {
+                votes_received_.clear();
+        }
+
+        void NodeState::record_vote(NodeId node)
+        {
+                votes_received_.insert(node);
+        }
+
+        bool NodeState::append_log_entry(LogEntry entry)
+        {
+                if (log_.size() >= static_cast<std::size_t>(UINT64_MAX))
+                {
+                        return false;
+                }
+                log_.push_back(std::move(entry));
+                return true;
+        }
+
+        bool NodeState::set_commit_index(std::uint64_t index) noexcept
+        {
+                if (index < commit_index_ || index > log_.size())
+                {
+                        return false;
+                }
+                commit_index_ = index;
+                return true;
+        }
+
+        bool NodeState::set_last_applied(std::uint64_t index) noexcept
+        {
+                if (index < last_applied_ || index > commit_index_)
+                {
+                        return false;
+                }
+                last_applied_ = index;
+                return true;
+        }
+
+        void NodeState::initialize_replication_progress(std::size_t node_count)
+        {
+                next_index_.assign(node_count, static_cast<std::uint64_t>(log_.size()) + 1);
+                match_index_.assign(node_count, 0);
+        }
+
+        bool NodeState::set_next_index(NodeId node, std::uint64_t index) noexcept
+        {
+                if (node < 0 || static_cast<std::size_t>(node) >= next_index_.size() || index == 0 || index > static_cast<std::uint64_t>(log_.size()) + 1)
+                {
+                        return false;
+                }
+                next_index_[static_cast<std::size_t>(node)] = index;
+                return true;
+        }
+
+        bool NodeState::set_match_index(NodeId node, std::uint64_t index) noexcept
+        {
+                if (node < 0 || static_cast<std::size_t>(node) >= match_index_.size() || index < match_index_[static_cast<std::size_t>(node)] || index > log_.size())
+                {
+                        return false;
+                }
+                match_index_[static_cast<std::size_t>(node)] = index;
+                return true;
+        }
+}

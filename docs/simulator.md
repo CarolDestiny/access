@@ -14,7 +14,7 @@
 - 调用 [`init`](#init) 前，先通过 `raftsim::config::onload` 加载配置。
 - 每个 `Simulator` 实例运行一场实验；需要运行多个场景时，为每个场景创建独立实例。
 - `exec()` 在 stop 事件结束循环，或事件处理失败时返回。
-- 模拟器为每个节点保存一个 `NodeState`，记录角色、当前任期、已投票节点和选举计时器 generation。
+- 模拟器为每个节点保存一个封装的 `NodeState`，记录选举状态、日志条目、提交索引、已应用索引，以及 Leader 使用的日志复制进度。日志协议索引从 1 开始；索引 0 表示空前缀。
 - 初始化时，Simulator 调用 [`send_election_timeout`](election_timeout_event.md#send_election_timeout) 为每个节点安排选举超时。
 - Simulator 根据集中定义的 `EventId` 分发事件；协议处理由 [选举超时事件](election_timeout_event.md)、[RequestVote 事件](request_vote_event.md)和 [AppendEntries 事件](append_entries_event.md)模块完成。
 - 选举超时使节点转为 Candidate、任期递增并投票给自身；generation 用于忽略过期超时。Candidate 通过 RequestVote 请求事件向其他节点请求投票；响应按网络基础延迟投递。节点每个任期最多投一票，Candidate 收到多数票后转为 Leader。

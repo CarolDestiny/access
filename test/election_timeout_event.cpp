@@ -80,6 +80,22 @@ namespace {
                 std::filesystem::path path_;
         };
 
+        void check_node_log_progress()
+        {
+                NodeState node;
+                check(node.append_log_entry({.term = 1, .command = "write-1"}), "append first log entry");
+                check(node.append_log_entry({.term = 2, .command = "write-2"}), "append second log entry");
+                check(node.log().size() == 2 && node.log()[1].term == 2 && node.log()[1].command == "write-2", "read appended log entries");
+                check(!node.set_commit_index(3), "cannot commit beyond the log");
+                check(node.set_commit_index(2), "advance commit index within log");
+                check(!node.set_last_applied(3), "cannot apply beyond committed entries");
+                check(node.set_last_applied(1), "advance last applied within committed entries");
+                node.initialize_replication_progress(3);
+                check(node.next_index().size() == 3 && node.next_index()[0] == 3 && node.match_index()[0] == 0, "initialize leader replication progress");
+                check(node.set_match_index(1, 1) && node.set_next_index(1, 2), "advance follower replication progress");
+                check(!node.set_match_index(1, 0) && !node.set_next_index(1, 4), "reject invalid replication progress");
+        }
+
         void check_event_fields()
         {
                 Scheduler scheduler;
@@ -112,8 +128,8 @@ namespace {
                 std::unique_ptr<Event> event;
                 check(scheduler.pop_next(event), "pop election timeout");
                 check(raftsim::events::handle_election_timeout(*event), "handle election timeout");
-                check(nodes[0].role == NodeRole::candidate && nodes[0].current_term == 1, "timeout starts a new election term");
-                check(nodes[0].voted_for == NodeId{0}, "candidate votes for itself");
+                check(nodes[0].role() == NodeRole::candidate && nodes[0].current_term() == 1, "timeout starts a new election term");
+                check(nodes[0].voted_for() == NodeId{0}, "candidate votes for itself");
 
                 std::size_t request_count{};
                 while (scheduler.pop_next(event))
@@ -132,6 +148,7 @@ int main()
         try
         {
                 ConfigFixture config;
+                check_node_log_progress();
                 check_event_fields();
                 check_polymorphic_destruction();
                 check_election_timeout_sends_vote_requests();

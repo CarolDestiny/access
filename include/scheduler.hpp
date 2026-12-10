@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace raftsim {
-        struct NodeState;
+        class NodeState;
 }
 
 namespace raftsim::scheduler {

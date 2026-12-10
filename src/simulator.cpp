@@ -46,7 +46,7 @@ namespace raftsim {
 
                 for (NodeId node = 0; node < node_count; ++node)
                 {
-                        if (!events::send_election_timeout(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, node, nodes_[static_cast<std::size_t>(node)].election_timer_generation))
+                        if (!events::send_election_timeout(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, node, nodes_[static_cast<std::size_t>(node)].election_timer_generation()))
                         {
                                 return false;
                         }
