@@ -20,7 +20,8 @@ namespace raftsim::scheduler {
                 request_vote_response = 3,
                 append_entries_request = 4,
                 append_entries_response = 5,
-                heartbeat_timeout = 6
+                heartbeat_timeout = 6,
+                client_write = 7
         };
         struct Event;
         using EventPtr = std::unique_ptr<Event>;
@@ -29,6 +30,14 @@ namespace raftsim::scheduler {
 
 struct raftsim::scheduler::Event {
         Event(raftsim::scheduler::EventId event_id, raftsim::scheduler::SimTime event_at) noexcept : id{event_id}, at{event_at}
+        {
+        }
+        Event(
+                raftsim::scheduler::EventId event_id,
+                raftsim::scheduler::SimTime event_at,
+                raftsim::scheduler::Scheduler& event_scheduler,
+                std::vector<raftsim::NodeState>& event_nodes
+        ) noexcept : id{event_id}, at{event_at}, scheduler{&event_scheduler}, nodes{&event_nodes}
         {
         }
         Event(
