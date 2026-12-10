@@ -1,11 +1,15 @@
 #pragma once
 
+#include "election_timeout_event.hpp"
+#include "node_state.hpp"
 #include "scheduler.hpp"
+#include "types.hpp"
 
 #include <chrono>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace raftsim {
         class Simulator;
@@ -28,6 +32,9 @@ private:
 
         [[nodiscard]] DispatchResult dispatch(const scheduler::Event& event);
         [[nodiscard]] DispatchResult handle_stop(const StopEvent& event);
+        [[nodiscard]] DispatchResult handle_election_timeout(const events::ElectionTimeoutEvent& event);
+
+        [[nodiscard]] bool schedule_election_timeout(NodeId node, std::uint64_t generation);
 
         std::string scenario_name_;
         std::string network_name_;
@@ -35,5 +42,9 @@ private:
         std::chrono::milliseconds workload_interval_{};
         std::chrono::milliseconds max_time_{};
         scheduler::Scheduler scheduler_;
+        std::chrono::milliseconds election_timeout_min_{};
+        std::chrono::milliseconds election_timeout_max_{};
+        std::uint64_t seed_{};
+        std::vector<NodeState> nodes_;
         bool initialized_{};
 };

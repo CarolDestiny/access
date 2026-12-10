@@ -60,8 +60,8 @@ namespace {
     "cluster": {
         "nodes": 5,
         "seed": 17,
-        "election_timeout_ms": [150, 300],
-        "heartbeat_interval_ms": 50
+        "election_timeout_ms": [10, 11],
+        "heartbeat_interval_ms": 5
     },
     "networks": {
         "uniform": { "delay_ms": 1, "jitter_ms": 0 }
@@ -70,7 +70,7 @@ namespace {
         "valid": {
             "network": "uniform",
             "workload": { "writes": 2, "interval_ms": 10 },
-            "max_time_ms": 100,
+            "max_time_ms": 1000,
             "faults": []
         }
     }
@@ -92,7 +92,12 @@ namespace {
                 const TempDirectory temp;
                 check(raftsim::config::onload({.path = temp.write_config()}), "load isolated test configuration");
                 check(simulator.init("valid"), "initialize valid scenario");
-                check(simulator.exec(), "exec processes stop event and completes");
+                std::ostringstream output;
+                auto* original_output = std::cerr.rdbuf(output.rdbuf());
+                const bool first_run_completed = simulator.exec();
+                std::cerr.rdbuf(original_output);
+                check(first_run_completed, "exec processes stop event and completes");
+                check(output.str().find("started election for term 1") != std::string::npos, "election timeout reaches candidate state");
 
                 check(simulator.init("valid"), "simulator can be reinitialized for another run");
                 check(simulator.exec(), "reinitialized simulator completes");

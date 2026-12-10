@@ -13,6 +13,7 @@ add_executable(
         src/config.cpp
         src/scheduler.cpp
         src/simulator.cpp
+        src/election_timeout_event.cpp
 )
 
 target_include_directories(raftsim PRIVATE include)
@@ -47,8 +48,17 @@ if(BUILD_TESTING)
                 src/config.cpp
                 src/scheduler.cpp
                 src/simulator.cpp
+                src/election_timeout_event.cpp
         )
         target_include_directories(raftsim_simulator_test PRIVATE include)
         target_link_libraries(raftsim_simulator_test PRIVATE nlohmann_json::nlohmann_json)
         add_test(NAME simulator COMMAND raftsim_simulator_test)
+
+        add_executable(
+                raftsim_election_timeout_event_test
+                test/election_timeout_event.cpp
+                src/election_timeout_event.cpp
+        )
+        target_include_directories(raftsim_election_timeout_event_test PRIVATE include)
+        add_test(NAME election_timeout_event COMMAND raftsim_election_timeout_event_test)
 endif()

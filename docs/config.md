@@ -140,8 +140,8 @@
 ```cpp
 [[nodiscard]] bool base_delay(
         std::string_view network,
-        int from,
-        int to,
+        NodeId from,
+        NodeId to,
         std::chrono::milliseconds& out
 ) noexcept;
 ```
@@ -363,7 +363,7 @@
 [[nodiscard]] bool get_fault_node(
         std::string_view scenario,
         std::size_t index,
-        int& out
+        NodeId& out
 ) noexcept;
 ```
 
@@ -383,8 +383,8 @@
 [[nodiscard]] bool get_fault_groups(
         std::string_view scenario,
         std::size_t index,
-        std::span<const int>& first,
-        std::span<const int>& second
+        std::span<const NodeId>& first,
+        std::span<const NodeId>& second
 ) noexcept;
 ```
 

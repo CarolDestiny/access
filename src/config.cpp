@@ -66,7 +66,7 @@ namespace raftsim::config {
 
         using DelayMatrix = std::vector<std::vector<Milliseconds>>;
         static std::map<std::string, DelayMatrix, std::less<>> base_delays;
-        bool base_delay(std::string_view network, int from, int to, Milliseconds& out) noexcept
+        bool base_delay(std::string_view network, NodeId from, NodeId to, Milliseconds& out) noexcept
         {
                 if (!loaded || from < 0 || to < 0 || from >= node_count || to >= node_count)
                 {
@@ -77,7 +77,7 @@ namespace raftsim::config {
                 {
                         return false;
                 }
-                out = it->second[from][to];
+                out = it->second[static_cast<std::size_t>(from)][static_cast<std::size_t>(to)];
                 return true;
         }
 
@@ -162,9 +162,9 @@ namespace raftsim::config {
                 FaultType type{};
                 std::optional<Milliseconds> at;
                 std::optional<std::uint64_t> after_committed_writes;
-                std::optional<int> node;
-                std::vector<int> first_group;
-                std::vector<int> second_group;
+                std::optional<NodeId> node;
+                std::vector<NodeId> first_group;
+                std::vector<NodeId> second_group;
                 std::optional<Milliseconds> duration;
         };
 
@@ -231,12 +231,12 @@ namespace raftsim::config {
                 return get_fault_field(scenario, index, &Fault::after_committed_writes, out);
         }
 
-        bool get_fault_node(std::string_view scenario, std::size_t index, int& out) noexcept
+        bool get_fault_node(std::string_view scenario, std::size_t index, NodeId& out) noexcept
         {
                 return get_fault_field(scenario, index, &Fault::node, out);
         }
 
-        bool get_fault_groups(std::string_view scenario, std::size_t index, std::span<const int>& first, std::span<const int>& second) noexcept
+        bool get_fault_groups(std::string_view scenario, std::size_t index, std::span<const NodeId>& first, std::span<const NodeId>& second) noexcept
         {
                 const auto* fault = find_fault(scenario, index);
                 if (!fault || fault->type != FaultType::partition)
@@ -347,14 +347,14 @@ namespace raftsim::config {
                 return matrix;
         }
 
-        static int read_fault_node(const Json& value, int count, const std::string& path)
+        static NodeId read_fault_node(const Json& value, int count, const std::string& path)
         {
                 const auto node = read_unsigned(value, path);
                 if (node >= static_cast<std::uint64_t>(count))
                 {
                         throw std::runtime_error(path + ": node index is out of range");
                 }
-                return static_cast<int>(node);
+                return static_cast<NodeId>(node);
         }
 
         static std::vector<Fault> read_faults(const Json& value, int count, std::uint64_t writes, Milliseconds max_time, const std::string& path)
@@ -453,7 +453,7 @@ namespace raftsim::config {
                                         for (std::size_t j = 0; j < group.size(); ++j)
                                         {
                                                 const auto member_path = group_path + '[' + std::to_string(j) + ']';
-                                                const int node = read_fault_node(group[j], count, member_path);
+                                                const NodeId node = read_fault_node(group[j], count, member_path);
                                                 if (seen[node])
                                                 {
                                                         throw std::runtime_error(member_path + ": node appears more than once");

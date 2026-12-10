@@ -127,9 +127,9 @@ namespace {
         void check_networks()
         {
                 Ms delay{}, jitter{};
-                for (int from = 0; from < 5; ++from)
+                for (raftsim::NodeId from = 0; from < 5; ++from)
                 {
-                        for (int to = 0; to < 5; ++to)
+                        for (raftsim::NodeId to = 0; to < 5; ++to)
                         {
                                 check(config::base_delay("uniform", from, to, delay) && delay == Ms{from == to ? 0 : 7}, "uniform matrix expansion");
                         }
@@ -160,14 +160,14 @@ namespace {
         {
                 using config::FaultType;
                 constexpr std::string_view scenario{"with_faults"};
-                constexpr std::array first_expected{0, 1, 2};
-                constexpr std::array second_expected{3, 4};
+                constexpr std::array<raftsim::NodeId, 3> first_expected{0, 1, 2};
+                constexpr std::array<raftsim::NodeId, 2> second_expected{3, 4};
                 std::size_t count{};
                 FaultType type{};
                 Ms at{999}, duration{};
                 std::uint64_t committed{};
-                int node{};
-                std::span<const int> first, second;
+                raftsim::NodeId node{};
+                std::span<const raftsim::NodeId> first, second;
 
                 check(config::get_fault_count("normal", count) && count == 0, "empty fault list");
                 check(config::get_fault_count(scenario, count) && count == 3, "fault count");

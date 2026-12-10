@@ -1,5 +1,7 @@
 #pragma once
 
+#include "types.hpp"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -21,8 +23,8 @@ namespace raftsim::config {
 
         [[nodiscard]] bool base_delay(
                 std::string_view network,
-                int from,
-                int to,
+                NodeId from,
+                NodeId to,
                 std::chrono::milliseconds& out
         ) noexcept;
         [[nodiscard]] bool get_jitter(std::string_view network, std::chrono::milliseconds& out) noexcept;
@@ -47,9 +49,9 @@ namespace raftsim::config {
         [[nodiscard]] bool get_fault_type(std::string_view scenario, std::size_t index, FaultType& out) noexcept;
         [[nodiscard]] bool get_fault_at(std::string_view scenario, std::size_t index, std::chrono::milliseconds& out) noexcept;
         [[nodiscard]] bool get_fault_after_committed_writes(std::string_view scenario, std::size_t index, std::uint64_t& out) noexcept;
-        [[nodiscard]] bool get_fault_node(std::string_view scenario, std::size_t index, int& out) noexcept;
+        [[nodiscard]] bool get_fault_node(std::string_view scenario, std::size_t index, NodeId& out) noexcept;
         // Group views remain valid until the next successful load or unload.
-        [[nodiscard]] bool get_fault_groups(std::string_view scenario, std::size_t index, std::span<const int>& first, std::span<const int>& second) noexcept;
+        [[nodiscard]] bool get_fault_groups(std::string_view scenario, std::size_t index, std::span<const NodeId>& first, std::span<const NodeId>& second) noexcept;
         [[nodiscard]] bool get_fault_duration(std::string_view scenario, std::size_t index, std::chrono::milliseconds& out) noexcept;
 
         [[nodiscard]] bool onload(Set set) noexcept;
