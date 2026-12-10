@@ -98,6 +98,53 @@ namespace raftsim {
                 return true;
         }
 
+        bool NodeState::log_term(std::uint64_t index, std::uint64_t& term) const noexcept
+        {
+                if (index == 0)
+                {
+                        term = 0;
+                        return true;
+                }
+                if (index > log_.size())
+                {
+                        return false;
+                }
+                term = log_[static_cast<std::size_t>(index - 1)].term;
+                return true;
+        }
+
+        bool NodeState::append_entries(std::uint64_t previous_index, const std::vector<LogEntry>& entries)
+        {
+                if (previous_index > log_.size())
+                {
+                        return false;
+                }
+                std::size_t offset{};
+                while (offset < entries.size())
+                {
+                        const auto index = previous_index + static_cast<std::uint64_t>(offset) + 1;
+                        if (index > log_.size())
+                        {
+                                break;
+                        }
+                        if (log_[static_cast<std::size_t>(index - 1)].term != entries[offset].term)
+                        {
+                                if (index <= commit_index_)
+                                {
+                                        return false;
+                                }
+                                log_.resize(static_cast<std::size_t>(index - 1));
+                                break;
+                        }
+                        ++offset;
+                }
+                for (; offset < entries.size(); ++offset)
+                {
+                        log_.push_back(entries[offset]);
+                }
+                return true;
+        }
+
         bool NodeState::set_commit_index(std::uint64_t index) noexcept
         {
                 if (index < commit_index_ || index > log_.size())

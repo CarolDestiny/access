@@ -15,7 +15,7 @@
 - 每条客户端写请求是一个独立事件；事件拥有命令字符串，不引用调用方的临时数据。
 - `send_client_write` 按调用者给定的 Leader 节点编号安排当前虚拟时刻的请求；处理时若该节点不是 Leader，请求被忽略。
 - `handle_client_write` 只接收基类 `scheduler::Event`，并验证事件编号及派生类型。
-- 当前处理只将 `{Leader 当前任期, 命令}` 追加到 Leader 本地日志；不会发送 AppendEntries、复制到 Follower 或提交日志。
+- 当前处理先将 `{Leader 当前任期, 命令}` 追加到 Leader 本地日志，再为每个 Follower 分别发送 AppendEntries；复制确认和提交由 AppendEntries 响应处理。
 - `request_id` 用于标识该客户端请求，当前不执行去重。
 
 ## 接口详情
@@ -30,6 +30,10 @@
 [[nodiscard]] bool send_client_write(
         scheduler::Scheduler& scheduler,
         std::vector<NodeState>& nodes,
+        const std::string& network_name,
+        std::chrono::milliseconds election_timeout_min,
+        std::chrono::milliseconds election_timeout_max,
+        std::uint64_t seed,
         NodeId leader_id,
         std::uint64_t request_id,
         std::string command
@@ -40,6 +44,10 @@
 | --- | --- |
 | `scheduler` | 接收新事件的调度器。 |
 | `nodes` | 模拟中的节点状态集合，必须在事件处理期间保持有效。 |
+| `network_name` | 当前场景网络名称，必须在事件处理期间保持有效。 |
+| `election_timeout_min` | Follower 接受 AppendEntries 后重置超时的下限。 |
+| `election_timeout_max` | Follower 接受 AppendEntries 后重置超时的上限。 |
+| `seed` | 生成 Follower 选举超时的随机种子。 |
 | `leader_id` | 本次请求目标节点编号。 |
 | `request_id` | 客户端写请求的唯一编号。 |
 | `command` | 要追加到 Leader 日志的命令载荷，不能为空。 |
@@ -62,7 +70,7 @@
 | --- | --- |
 | `event` | 客户端写请求的基类引用。 |
 
-**返回值**：请求成功处理或目标节点不是 Leader 时返回 `true`；事件类型、节点编号无效或日志追加失败时返回 `false`。
+**返回值**：命令追加且复制请求成功安排，或目标节点不是 Leader 时返回 `true`；事件类型、节点编号无效、日志追加失败或 AppendEntries 无法安排时返回 `false`。
 
 ### 事件
 

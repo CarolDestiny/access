@@ -4,6 +4,7 @@
 #include "scheduler.hpp"
 #include "types.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -14,6 +15,10 @@ namespace raftsim::events {
         [[nodiscard]] bool send_client_write(
                 scheduler::Scheduler& scheduler,
                 std::vector<NodeState>& nodes,
+                const std::string& network_name,
+                std::chrono::milliseconds election_timeout_min,
+                std::chrono::milliseconds election_timeout_max,
+                std::uint64_t seed,
                 NodeId leader_id,
                 std::uint64_t request_id,
                 std::string command
@@ -29,8 +34,12 @@ public:
                 std::uint64_t request_id,
                 std::string command,
                 raftsim::scheduler::Scheduler& scheduler,
-                std::vector<raftsim::NodeState>& nodes
-        ) noexcept;
+                std::vector<raftsim::NodeState>& nodes,
+                const std::string& network_name,
+                std::chrono::milliseconds election_timeout_min,
+                std::chrono::milliseconds election_timeout_max,
+                std::uint64_t seed
+        );
 
         const raftsim::NodeId leader_id;
         const std::uint64_t request_id;

@@ -4,6 +4,7 @@
 #include "client_write_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
+#include "node_state.hpp"
 #include "request_vote_event.hpp"
 
 #include <iostream>

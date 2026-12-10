@@ -19,9 +19,10 @@
 - 每次调用 `send_append_entries` 只指定一个 Follower，并创建一个独立请求事件；向多个 Follower 发送时，应逐个调用。
 - Leader 获得多数票后立即安排心跳事件；每次心跳到期后，为每个其他节点分别调度 AppendEntries，并按配置的心跳间隔安排下一次事件。
 - `handle_append_entries` 只接收基类 `scheduler::Event`，按集中事件编号识别请求或响应，再转换为对应派生类型。
-- 当前请求不携带日志条目，用作心跳消息；Follower 接受当前或更新任期的请求后会转为 Follower 并重置选举超时。
-- Leader 收到更高任期的响应后更新任期并退回 Follower。响应的成功状态目前不改变复制进度。
-- 日志前缀校验、日志复制和提交索引尚未实现。
+- 请求对每个 Follower 独立发送，携带 `previous_index`、`previous_term`、待追加的日志项及 `leader_commit`；空日志项请求作为心跳使用。
+- Follower 校验前缀后追加条目，拒绝与已有前缀不匹配的请求；若未提交后缀在同索引任期冲突，则替换冲突后缀。已提交日志不会被覆盖。
+- 成功响应携带匹配索引；Leader 更新该 Follower 的 `next_index` 和 `match_index`，失败时回退 `next_index` 并重试。
+- Leader 在当前任期日志复制到多数节点后推进 `commit_index`；后续 AppendEntries 携带该提交位置，Follower 据此推进自己的提交位置。状态机应用尚未实现。
 - 事件通过基类保存调度器、节点集合及网络名称的引用；这些对象必须比排队中的事件存活更久。
 
 ## 接口详情
@@ -62,7 +63,7 @@
 
 #### `send_append_entries`
 
-校验 Leader、单个 Follower 和任期，并根据单向基础网络延迟创建请求事件。
+校验 Leader、单个 Follower、任期和前缀数据，并根据单向基础网络延迟创建请求事件。
 
 ```cpp
 [[nodiscard]] bool send_append_entries(
@@ -74,7 +75,11 @@
         std::uint64_t seed,
         NodeId leader_id,
         NodeId follower_id,
-        std::uint64_t term
+        std::uint64_t term,
+        std::uint64_t previous_index,
+        std::uint64_t previous_term,
+        std::vector<NodeState::LogEntry> entries,
+        std::uint64_t leader_commit
 );
 ```
 
@@ -89,6 +94,10 @@
 | `leader_id` | 当前 Leader 的节点编号。 |
 | `follower_id` | 本次请求唯一的目标 Follower。 |
 | `term` | 请求所属任期，必须等于 Leader 当前任期。 |
+| `previous_index` | 待追加条目之前的日志索引，0 表示空前缀。 |
+| `previous_term` | 前缀位置对应的日志任期；空前缀时为 0。 |
+| `entries` | 本次发送给该 Follower 的日志条目序列；心跳时为空。 |
+| `leader_commit` | Leader 当前提交索引，不能超过 Leader 本地日志长度。 |
 
 **返回值**：请求成功加入调度器时返回 `true`；参数无效、网络延迟不可用或调度失败时返回 `false`。
 
@@ -143,7 +152,7 @@ public:
 
 #### `AppendEntriesRequestEvent`
 
-表示 Leader 发给单个 Follower 的 AppendEntries 请求。当前仅作为空日志心跳使用。
+表示 Leader 发给单个 Follower 的 AppendEntries 请求，可携带空日志心跳或待复制日志项。
 
 ```cpp
 class AppendEntriesRequestEvent final : public scheduler::Event {
@@ -151,6 +160,10 @@ public:
         const std::uint64_t term;
         const NodeId leader_id;
         const NodeId follower_id;
+        const std::uint64_t previous_index;
+        const std::uint64_t previous_term;
+        const std::vector<NodeState::LogEntry> entries;
+        const std::uint64_t leader_commit;
 };
 ```
 
@@ -165,6 +178,7 @@ public:
         const NodeId leader_id;
         const NodeId follower_id;
         const bool success;
+        const std::uint64_t match_index;
 };
 ```
 

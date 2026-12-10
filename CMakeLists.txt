@@ -109,11 +109,16 @@ if(BUILD_TESTING)
         add_executable(
                 raftsim_client_write_event_test
                 test/client_write_event.cpp
+                src/config.cpp
                 src/scheduler.cpp
                 src/node_state.cpp
+                src/election_timeout_event.cpp
+                src/request_vote_event.cpp
+                src/append_entries_event.cpp
                 src/client_write_event.cpp
         )
         target_include_directories(raftsim_client_write_event_test PRIVATE include)
+        target_link_libraries(raftsim_client_write_event_test PRIVATE nlohmann_json::nlohmann_json)
         add_test(NAME client_write_event COMMAND raftsim_client_write_event_test)
 
         if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

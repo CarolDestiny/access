@@ -3,9 +3,12 @@
 #include "config.hpp"
 #include "election_timeout_event.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <utility>
 
 namespace raftsim::events {
         HeartbeatTimeoutEvent::HeartbeatTimeoutEvent(
@@ -63,7 +66,25 @@ namespace raftsim::events {
                 }
                 for (NodeId follower = 0; follower < static_cast<NodeId>(event->nodes->size()); ++follower)
                 {
-                        if (follower != event->leader_id && !send_append_entries(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->leader_id, follower, event->term))
+                        if (follower == event->leader_id)
+                        {
+                                continue;
+                        }
+                        const auto& leader_state = (*event->nodes)[static_cast<std::size_t>(event->leader_id)];
+                        const auto follower_index = static_cast<std::size_t>(follower);
+                        const auto next_index = leader_state.next_index().size() == event->nodes->size() ? leader_state.next_index()[follower_index] : static_cast<std::uint64_t>(leader_state.log().size()) + 1;
+                        const auto previous_index = next_index - 1;
+                        std::uint64_t previous_term{};
+                        if (!leader_state.log_term(previous_index, previous_term))
+                        {
+                                return false;
+                        }
+                        std::vector<NodeState::LogEntry> entries;
+                        if (next_index <= leader_state.log().size())
+                        {
+                                entries.assign(leader_state.log().begin() + static_cast<std::ptrdiff_t>(next_index - 1), leader_state.log().end());
+                        }
+                        if (!send_append_entries(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->leader_id, follower, event->term, previous_index, previous_term, std::move(entries), leader_state.commit_index()))
                         {
                                 return false;
                         }
@@ -82,8 +103,12 @@ namespace raftsim::events {
                 const std::string& network_name,
                 std::chrono::milliseconds election_timeout_min,
                 std::chrono::milliseconds election_timeout_max,
-                std::uint64_t seed
-        ) noexcept : scheduler::Event{scheduler::EventId::append_entries_request, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, leader_id{leader_id}, follower_id{follower_id}
+                std::uint64_t seed,
+                std::uint64_t previous_index,
+                std::uint64_t previous_term,
+                std::vector<NodeState::LogEntry> entries,
+                std::uint64_t leader_commit
+        ) : scheduler::Event{scheduler::EventId::append_entries_request, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, leader_id{leader_id}, follower_id{follower_id}, previous_index{previous_index}, previous_term{previous_term}, entries{std::move(entries)}, leader_commit{leader_commit}
         {
         }
 
@@ -93,13 +118,14 @@ namespace raftsim::events {
                 NodeId leader_id,
                 NodeId follower_id,
                 bool success,
+                std::uint64_t match_index,
                 scheduler::Scheduler& scheduler,
                 std::vector<NodeState>& nodes,
                 const std::string& network_name,
                 std::chrono::milliseconds election_timeout_min,
                 std::chrono::milliseconds election_timeout_max,
                 std::uint64_t seed
-        ) noexcept : scheduler::Event{scheduler::EventId::append_entries_response, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, leader_id{leader_id}, follower_id{follower_id}, success{success}
+        ) noexcept : scheduler::Event{scheduler::EventId::append_entries_response, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, leader_id{leader_id}, follower_id{follower_id}, success{success}, match_index{match_index}
         {
         }
 
@@ -112,7 +138,11 @@ namespace raftsim::events {
                 std::uint64_t seed,
                 NodeId leader_id,
                 NodeId follower_id,
-                std::uint64_t term
+                std::uint64_t term,
+                std::uint64_t previous_index,
+                std::uint64_t previous_term,
+                std::vector<NodeState::LogEntry> entries,
+                std::uint64_t leader_commit
         )
         {
                 if (leader_id < 0 || follower_id < 0 || leader_id == follower_id || static_cast<std::size_t>(leader_id) >= nodes.size() || static_cast<std::size_t>(follower_id) >= nodes.size())
@@ -125,12 +155,17 @@ namespace raftsim::events {
                         return false;
                 }
 
+                std::uint64_t expected_previous_term{};
+                if (previous_index > leader.log().size() || leader_commit > leader.log().size() || !leader.log_term(previous_index, expected_previous_term) || expected_previous_term != previous_term || previous_index + entries.size() > leader.log().size())
+                {
+                        return false;
+                }
                 std::chrono::milliseconds delay{};
                 if (!config::base_delay(network_name, leader_id, follower_id, delay))
                 {
                         return false;
                 }
-                auto event = std::make_unique<AppendEntriesRequestEvent>(scheduler.now() + delay, term, leader_id, follower_id, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed);
+                auto event = std::make_unique<AppendEntriesRequestEvent>(scheduler.now() + delay, term, leader_id, follower_id, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed, previous_index, previous_term, std::move(entries), leader_commit);
                 return scheduler.schedule(std::move(event));
         }
 
@@ -151,6 +186,7 @@ namespace raftsim::events {
 
                         auto& follower = (*event->nodes)[static_cast<std::size_t>(event->follower_id)];
                         bool success = event->term >= follower.current_term();
+                        std::uint64_t matched_index = event->previous_index;
                         if (success)
                         {
                                 if (event->term > follower.current_term())
@@ -165,6 +201,22 @@ namespace raftsim::events {
                                         return false;
                                 }
                                 follower.increment_election_timer_generation();
+
+                                std::uint64_t local_previous_term{};
+                                success = follower.log_term(event->previous_index, local_previous_term) && local_previous_term == event->previous_term;
+                                if (success)
+                                {
+                                        success = follower.append_entries(event->previous_index, event->entries);
+                                }
+                                if (success)
+                                {
+                                        matched_index = event->previous_index + static_cast<std::uint64_t>(event->entries.size());
+                                        const auto commit_index = std::min(event->leader_commit, static_cast<std::uint64_t>(follower.log().size()));
+                                        if (commit_index > follower.commit_index())
+                                        {
+                                                success = follower.set_commit_index(commit_index);
+                                        }
+                                }
                         }
 
                         std::chrono::milliseconds delay{};
@@ -172,7 +224,7 @@ namespace raftsim::events {
                         {
                                 return false;
                         }
-                        auto response = std::make_unique<AppendEntriesResponseEvent>(event->scheduler->now() + delay, follower.current_term(), event->leader_id, event->follower_id, success, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed);
+                        auto response = std::make_unique<AppendEntriesResponseEvent>(event->scheduler->now() + delay, follower.current_term(), event->leader_id, event->follower_id, success, matched_index, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed);
                         return event->scheduler->schedule(std::move(response));
                 }
 
@@ -191,6 +243,99 @@ namespace raftsim::events {
                                 leader.set_role(NodeRole::follower);
                                 leader.set_voted_for(std::nullopt);
                                 leader.clear_votes();
+                                return true;
+                        }
+                        if (leader.role() != NodeRole::leader || leader.current_term() != event->term)
+                        {
+                                return true;
+                        }
+
+                        if (leader.next_index().size() != event->nodes->size())
+                        {
+                                leader.initialize_replication_progress(event->nodes->size());
+                        }
+                        auto next_index = leader.next_index()[static_cast<std::size_t>(event->follower_id)];
+                        if (event->success)
+                        {
+                                if (event->match_index > leader.log().size())
+                                {
+                                        return false;
+                                }
+                                const auto current_match = leader.match_index().size() == event->nodes->size() ? leader.match_index()[static_cast<std::size_t>(event->follower_id)] : 0;
+                                if (event->success && event->match_index < current_match)
+                                {
+                                        return true;
+                                }
+                                if (event->match_index > current_match)
+                                {
+                                        if (!leader.set_match_index(event->follower_id, event->match_index))
+                                        {
+                                                return false;
+                                        }
+                                }
+                                if (event->match_index < leader.log().size())
+                                {
+                                        next_index = event->match_index + 1;
+                                }
+                                else
+                                {
+                                        next_index = static_cast<std::uint64_t>(leader.log().size()) + 1;
+                                }
+                                if (!leader.set_next_index(event->follower_id, next_index))
+                                {
+                                        return false;
+                                }
+
+                                for (std::uint64_t index = leader.commit_index() + 1; index <= leader.log().size(); ++index)
+                                {
+                                        std::size_t replicated = 1;
+                                        for (std::size_t node = 0; node < event->nodes->size(); ++node)
+                                        {
+                                                if (node != static_cast<std::size_t>(event->leader_id) && leader.match_index().size() == event->nodes->size() && leader.match_index()[node] >= index)
+                                                {
+                                                        ++replicated;
+                                                }
+                                        }
+                                        if (replicated > event->nodes->size() / 2 && leader.log()[static_cast<std::size_t>(index - 1)].term == leader.current_term())
+                                        {
+                                                (void)leader.set_commit_index(index);
+                                        }
+                                }
+                        }
+                        else if (next_index > 1)
+                        {
+                                --next_index;
+                                if (!leader.set_next_index(event->follower_id, next_index))
+                                {
+                                        return false;
+                                }
+                        }
+
+                        if (event->success && event->match_index < leader.log().size())
+                        {
+                                const auto previous_index = next_index - 1;
+                                std::uint64_t previous_term{};
+                                if (!leader.log_term(previous_index, previous_term))
+                                {
+                                        return false;
+                                }
+                                std::vector<NodeState::LogEntry> entries(leader.log().begin() + static_cast<std::ptrdiff_t>(next_index - 1), leader.log().end());
+                                return send_append_entries(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->leader_id, event->follower_id, leader.current_term(), previous_index, previous_term, std::move(entries), leader.commit_index());
+                        }
+                        if (!event->success)
+                        {
+                                const auto previous_index = next_index - 1;
+                                std::uint64_t previous_term{};
+                                if (!leader.log_term(previous_index, previous_term))
+                                {
+                                        return false;
+                                }
+                                std::vector<NodeState::LogEntry> entries;
+                                if (next_index <= leader.log().size())
+                                {
+                                        entries.assign(leader.log().begin() + static_cast<std::ptrdiff_t>(next_index - 1), leader.log().end());
+                                }
+                                return send_append_entries(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->leader_id, event->follower_id, leader.current_term(), previous_index, previous_term, std::move(entries), leader.commit_index());
                         }
                         return true;
                 }

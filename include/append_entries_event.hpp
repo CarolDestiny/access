@@ -35,7 +35,11 @@ namespace raftsim::events {
                 std::uint64_t seed,
                 NodeId leader_id,
                 NodeId follower_id,
-                std::uint64_t term
+                std::uint64_t term,
+                std::uint64_t previous_index = 0,
+                std::uint64_t previous_term = 0,
+                std::vector<NodeState::LogEntry> entries = {},
+                std::uint64_t leader_commit = 0
         );
         [[nodiscard]] bool handle_append_entries(const scheduler::Event& event);
 }
@@ -72,12 +76,20 @@ public:
                 const std::string& network_name,
                 std::chrono::milliseconds election_timeout_min,
                 std::chrono::milliseconds election_timeout_max,
-                std::uint64_t seed
-        ) noexcept;
+                std::uint64_t seed,
+                std::uint64_t previous_index,
+                std::uint64_t previous_term,
+                std::vector<raftsim::NodeState::LogEntry> entries,
+                std::uint64_t leader_commit
+        );
 
         const std::uint64_t term;
         const raftsim::NodeId leader_id;
         const raftsim::NodeId follower_id;
+        const std::uint64_t previous_index;
+        const std::uint64_t previous_term;
+        const std::vector<raftsim::NodeState::LogEntry> entries;
+        const std::uint64_t leader_commit;
 };
 
 class raftsim::events::AppendEntriesResponseEvent final : public raftsim::scheduler::Event {
@@ -88,6 +100,7 @@ public:
                 raftsim::NodeId leader_id,
                 raftsim::NodeId follower_id,
                 bool success,
+                std::uint64_t match_index,
                 raftsim::scheduler::Scheduler& scheduler,
                 std::vector<raftsim::NodeState>& nodes,
                 const std::string& network_name,
@@ -100,4 +113,5 @@ public:
         const raftsim::NodeId leader_id;
         const raftsim::NodeId follower_id;
         const bool success;
+        const std::uint64_t match_index;
 };

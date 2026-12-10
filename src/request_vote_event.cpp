@@ -135,6 +135,7 @@ namespace raftsim::events {
                         if (candidate.votes_received().size() >= event->nodes->size() / 2 + 1)
                         {
                                 candidate.set_role(NodeRole::leader);
+                                candidate.initialize_replication_progress(event->nodes->size());
                                 candidate.set_voted_for(event->candidate_id);
                                 if (candidate.election_timer_generation() == std::numeric_limits<std::uint64_t>::max())
                                 {

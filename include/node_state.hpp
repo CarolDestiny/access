@@ -48,6 +48,8 @@ public:
         void record_vote(NodeId node);
 
         [[nodiscard]] bool append_log_entry(LogEntry entry);
+        [[nodiscard]] bool log_term(std::uint64_t index, std::uint64_t& term) const noexcept;
+        [[nodiscard]] bool append_entries(std::uint64_t previous_index, const std::vector<LogEntry>& entries);
         [[nodiscard]] bool set_commit_index(std::uint64_t index) noexcept;
         [[nodiscard]] bool set_last_applied(std::uint64_t index) noexcept;
 
