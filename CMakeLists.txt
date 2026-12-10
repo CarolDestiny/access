@@ -15,6 +15,7 @@ add_executable(
         src/simulator.cpp
         src/election_timeout_event.cpp
         src/request_vote_event.cpp
+        src/append_entries_event.cpp
 )
 
 target_include_directories(raftsim PRIVATE include)
@@ -51,6 +52,7 @@ if(BUILD_TESTING)
                 src/simulator.cpp
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
+                src/append_entries_event.cpp
         )
         target_include_directories(raftsim_simulator_test PRIVATE include)
         target_link_libraries(raftsim_simulator_test PRIVATE nlohmann_json::nlohmann_json)
@@ -64,6 +66,7 @@ if(BUILD_TESTING)
                 src/simulator.cpp
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
+                src/append_entries_event.cpp
         )
         target_include_directories(raftsim_election_timeout_event_test PRIVATE include)
         target_link_libraries(raftsim_election_timeout_event_test PRIVATE nlohmann_json::nlohmann_json)
@@ -76,10 +79,24 @@ if(BUILD_TESTING)
                 src/scheduler.cpp
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
+                src/append_entries_event.cpp
         )
         target_include_directories(raftsim_request_vote_event_test PRIVATE include)
         target_link_libraries(raftsim_request_vote_event_test PRIVATE nlohmann_json::nlohmann_json)
         add_test(NAME request_vote_event COMMAND raftsim_request_vote_event_test)
+
+        add_executable(
+                raftsim_append_entries_event_test
+                test/append_entries_event.cpp
+                src/config.cpp
+                src/scheduler.cpp
+                src/election_timeout_event.cpp
+                src/request_vote_event.cpp
+                src/append_entries_event.cpp
+        )
+        target_include_directories(raftsim_append_entries_event_test PRIVATE include)
+        target_link_libraries(raftsim_append_entries_event_test PRIVATE nlohmann_json::nlohmann_json)
+        add_test(NAME append_entries_event COMMAND raftsim_append_entries_event_test)
 
         if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
                 get_filename_component(CXX_COMPILER_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
@@ -89,6 +106,7 @@ if(BUILD_TESTING)
                         simulator
                         election_timeout_event
                         request_vote_event
+                        append_entries_event
                         PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CXX_COMPILER_BIN}"
                 )
         endif()

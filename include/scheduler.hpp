@@ -17,7 +17,10 @@ namespace raftsim::scheduler {
                 stop = 0,
                 election_timeout = 1,
                 request_vote_request = 2,
-                request_vote_response = 3
+                request_vote_response = 3,
+                append_entries_request = 4,
+                append_entries_response = 5,
+                heartbeat_timeout = 6
         };
         struct Event;
         using EventPtr = std::unique_ptr<Event>;

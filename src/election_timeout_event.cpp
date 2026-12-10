@@ -1,5 +1,6 @@
 #include "election_timeout_event.hpp"
 
+#include "append_entries_event.hpp"
 #include "config.hpp"
 #include "request_vote_event.hpp"
 
@@ -98,7 +99,8 @@ namespace raftsim::events {
                 if (candidate.votes_received.size() >= event->nodes->size() / 2 + 1)
                 {
                         candidate.role = NodeRole::leader;
-                        return true;
+                        std::chrono::milliseconds heartbeat_interval{};
+                        return config::get_heartbeat_interval(heartbeat_interval) && send_heartbeat_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, heartbeat_interval, event->node, candidate.current_term);
                 }
 
                 for (NodeId target = 0; target < static_cast<NodeId>(event->nodes->size()); ++target)

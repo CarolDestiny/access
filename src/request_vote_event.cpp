@@ -1,5 +1,6 @@
 #include "request_vote_event.hpp"
 
+#include "append_entries_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
 
@@ -140,6 +141,11 @@ namespace raftsim::events {
                                         return false;
                                 }
                                 ++candidate.election_timer_generation;
+                                std::chrono::milliseconds heartbeat_interval{};
+                                if (!config::get_heartbeat_interval(heartbeat_interval) || !send_heartbeat_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, heartbeat_interval, event->candidate_id, event->term))
+                                {
+                                        return false;
+                                }
                                 std::cerr << "Node " << event->candidate_id << " became leader for term " << event->term << '\n';
                         }
                         return true;

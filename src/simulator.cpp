@@ -1,5 +1,6 @@
 #include "simulator.hpp"
 
+#include "append_entries_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
 #include "request_vote_event.hpp"
@@ -97,6 +98,11 @@ namespace raftsim {
                         case scheduler::EventId::request_vote_request:
                         case scheduler::EventId::request_vote_response:
                                 return events::handle_request_vote(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                        case scheduler::EventId::append_entries_request:
+                        case scheduler::EventId::append_entries_response:
+                                return events::handle_append_entries(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                        case scheduler::EventId::heartbeat_timeout:
+                                return events::handle_heartbeat_timeout(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                 }
 
                 std::cerr << "Unknown event id\n";

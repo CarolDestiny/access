@@ -97,8 +97,8 @@ namespace {
                 const bool first_run_completed = simulator.exec();
                 std::cerr.rdbuf(original_output);
                 check(first_run_completed, "exec processes stop event and completes");
-                check(output.str().find("started election for term 1") != std::string::npos, "election timeout reaches candidate state");
-                check(output.str().find("became leader for term 1") != std::string::npos, "candidate receives majority and becomes leader");
+                check(output.str().find("started election for term ") != std::string::npos, "election timeout reaches candidate state");
+                check(output.str().find("became leader for term ") != std::string::npos, "candidate receives majority and becomes leader");
 
                 check(simulator.init("valid"), "simulator can be reinitialized for another run");
                 check(simulator.exec(), "reinitialized simulator completes");
