@@ -3,6 +3,7 @@
 #include "append_entries_event.hpp"
 #include "client_write_event.hpp"
 #include "config.hpp"
+#include "workload_write_event.hpp"
 #include "election_timeout_event.hpp"
 #include "node_state.hpp"
 #include "request_vote_event.hpp"
@@ -49,6 +50,15 @@ namespace raftsim {
                 for (NodeId node = 0; node < node_count; ++node)
                 {
                         if (!events::send_election_timeout(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, node, nodes_[static_cast<std::size_t>(node)].election_timer_generation()))
+                        {
+                                return false;
+                        }
+                }
+
+                for (std::uint64_t request_id = 0; request_id < workload_writes_; ++request_id)
+                {
+                        const auto at = workload_interval_ * static_cast<std::chrono::milliseconds::rep>(request_id + 1);
+                        if (!events::send_workload_write(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, at, request_id, "write-" + std::to_string(request_id)))
                         {
                                 return false;
                         }
@@ -107,6 +117,8 @@ namespace raftsim {
                                 return events::handle_heartbeat_timeout(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                         case scheduler::EventId::client_write:
                                 return events::handle_client_write(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                        case scheduler::EventId::workload_write:
+                                return events::handle_workload_write(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                 }
 
                 std::cerr << "Unknown event id\n";

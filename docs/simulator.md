@@ -19,7 +19,7 @@
 - Simulator 根据集中定义的 `EventId` 分发事件；协议处理由 [选举超时事件](election_timeout_event.md)、[RequestVote 事件](request_vote_event.md)和 [AppendEntries 事件](append_entries_event.md)模块完成。
 - 选举超时使节点转为 Candidate、任期递增并投票给自身；generation 用于忽略过期超时。Candidate 通过 RequestVote 请求事件向其他节点请求投票；响应按网络基础延迟投递。节点每个任期最多投一票，Candidate 收到多数票后转为 Leader。
 - Leader 当选后立即启动心跳定时事件；每次到期时，Simulator 通过事件模块为每个 Follower 分别安排一个 AppendEntries 请求，并按配置间隔安排下一次心跳。AppendEntries 当前不包含日志条目；Follower 接受后更新任期、保持 Follower 角色并重置选举超时。日志复制尚未实现。
-- [客户端写事件](client_write_event.md)向指定 Leader 投递单条命令；Leader 追加到本地日志后，为各 Follower 分别调度 AppendEntries。Follower 前缀校验与追加日志，Leader 根据多数副本更新提交索引。Simulator 尚未依据 workload 自动生成客户端写事件；已提交日志推进到 `last_applied` 的状态机应用尚未实现。
+- Simulator 初始化时依据 workload 的 `writes` 和 `interval_ms` 预先安排 [WorkloadWriteEvent](workload_write_event.md)。事件触发时按目标策略解析节点，并在同一事件处理中执行客户端写请求；Leader 追加到本地日志后，为每个 Follower 分别调度 AppendEntries。当前没有 Leader 时，默认 current_leader 策略不会追加或积压请求；Leader 通知及积压处理尚未实现。已提交日志推进到 `last_applied` 的状态机应用也尚未实现。
 - 当前投票请求尚未比较日志新旧，也未应用网络 jitter。
 
 ## 接口详情

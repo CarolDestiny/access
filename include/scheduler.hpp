@@ -21,7 +21,8 @@ namespace raftsim::scheduler {
                 append_entries_request = 4,
                 append_entries_response = 5,
                 heartbeat_timeout = 6,
-                client_write = 7
+                client_write = 7,
+                workload_write = 8
         };
         struct Event;
         using EventPtr = std::unique_ptr<Event>;
