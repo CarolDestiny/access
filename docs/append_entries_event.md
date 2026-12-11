@@ -22,6 +22,7 @@
 - 请求对每个 Follower 独立发送，携带 `previous_index`、`previous_term`、待追加的日志项及 `leader_commit`；空日志项请求作为心跳使用。
 - Follower 校验前缀后追加条目，拒绝与已有前缀不匹配的请求；若未提交后缀在同索引任期冲突，则替换冲突后缀。已提交日志不会被覆盖。
 - 成功响应携带匹配索引；Leader 更新该 Follower 的 `next_index` 和 `match_index`，失败时回退 `next_index` 并重试。
+- Leader 收到更高任期的响应时退为 Follower，并重新安排选举超时。
 - Leader 在当前任期日志复制到多数节点后推进 `commit_index`；后续 AppendEntries 携带该提交位置，Follower 据此推进自己的提交位置。状态机应用尚未实现。
 - 事件通过基类保存调度器、节点集合及网络名称的引用；这些对象必须比排队中的事件存活更久。
 

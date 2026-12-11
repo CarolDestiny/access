@@ -1,6 +1,7 @@
 #include "request_vote_event.hpp"
 
 #include "config.hpp"
+#include "election_timeout_event.hpp"
 
 #include <exception>
 #include <filesystem>
@@ -164,6 +165,66 @@ namespace {
                 check_vote(2, 2, 2, 2, true);
                 check_vote(2, 3, 2, 2, true);
         }
+
+        void check_timeout_after_rejected_vote()
+        {
+                using namespace raftsim::events;
+                for (const auto original_role : {NodeRole::leader, NodeRole::follower})
+                {
+                        Scheduler scheduler;
+                        std::vector<NodeState> nodes(5);
+                        const std::string network_name{"uniform"};
+                        auto& voter = nodes[0];
+                        voter.set_role(original_role);
+                        voter.set_current_term(1);
+                        check(voter.append_log_entry({1, "newer entry"}), "seed voter log");
+                        check(send_election_timeout(scheduler, nodes, network_name, SimTime{5}, SimTime{5}, 7, 0, 0),
+                                "queue original timeout");
+                        if (original_role == NodeRole::leader)
+                        {
+                                voter.increment_election_timer_generation();
+                        }
+
+                        const RequestVoteRequestEvent request{SimTime{0}, 2, 1, 0, 0, 0, scheduler, nodes,
+                                network_name, SimTime{10}, SimTime{10}, 7};
+                        check(handle_request_vote(request) && voter.role() == NodeRole::follower && voter.current_term() == 2,
+                                "higher-term vote request leaves receiver as follower");
+                        std::unique_ptr<Event> event;
+                        check(scheduler.pop_next(event), "pop vote response");
+                        const auto* response = dynamic_cast<const RequestVoteResponseEvent*>(event.get());
+                        check(response && !response->vote_granted, "reject the stale candidate");
+                        check(scheduler.pop_next(event) && event->at == SimTime{5} && handle_election_timeout(*event),
+                                "process original timeout");
+                        if (original_role == NodeRole::leader)
+                        {
+                                check(voter.role() == NodeRole::follower && voter.current_term() == 2, "old leader timeout stays invalid");
+                                check(scheduler.pop_next(event) && event->at == SimTime{10} && handle_election_timeout(*event),
+                                        "process timeout scheduled on step-down");
+                        }
+                        check(voter.role() == NodeRole::candidate && voter.current_term() == 3,
+                                "follower starts an election at its valid timeout");
+                }
+        }
+
+        void check_timeout_after_higher_term_vote_response()
+        {
+                using namespace raftsim::events;
+                Scheduler scheduler;
+                std::vector<NodeState> nodes(5);
+                const std::string network_name{"uniform"};
+                auto& leader = nodes[0];
+                leader.set_role(NodeRole::leader);
+                leader.set_current_term(1);
+                leader.increment_election_timer_generation();
+                const RequestVoteResponseEvent response{SimTime{0}, 2, 0, 1, false, scheduler, nodes,
+                        network_name, SimTime{10}, SimTime{10}, 7};
+                check(handle_request_vote(response) && leader.role() == NodeRole::follower && leader.current_term() == 2,
+                        "higher-term vote response demotes leader");
+                std::unique_ptr<Event> event;
+                check(scheduler.pop_next(event) && event->at == SimTime{10} && handle_election_timeout(*event) &&
+                        leader.role() == NodeRole::candidate && leader.current_term() == 3,
+                        "former leader starts an election after the new timeout");
+        }
 }
 
 int main()
@@ -173,6 +234,8 @@ int main()
                 ConfigFixture config;
                 check_request_vote_flow();
                 check_log_freshness();
+                check_timeout_after_rejected_vote();
+                check_timeout_after_higher_term_vote_response();
                 return 0;
         }
         catch (const std::exception& error)

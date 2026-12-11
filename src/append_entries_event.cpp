@@ -247,10 +247,20 @@ namespace raftsim::events {
                         auto& leader = (*event->nodes)[static_cast<std::size_t>(event->leader_id)];
                         if (event->term > leader.current_term())
                         {
+                                const bool was_leader = leader.role() == NodeRole::leader;
                                 leader.set_current_term(event->term);
                                 leader.set_role(NodeRole::follower);
                                 leader.set_voted_for(std::nullopt);
                                 leader.clear_votes();
+                                if (was_leader)
+                                {
+                                        const auto generation = leader.election_timer_generation();
+                                        if (generation == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->leader_id, generation + 1))
+                                        {
+                                                return false;
+                                        }
+                                        leader.increment_election_timer_generation();
+                                }
                                 return respond_to_pending_client_writes(*event, event->leader_id);
                         }
                         if (leader.role() != NodeRole::leader || leader.current_term() != event->term)

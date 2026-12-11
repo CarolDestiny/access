@@ -91,8 +91,10 @@ namespace raftsim::events {
 
                         auto& voter = (*event->nodes)[static_cast<std::size_t>(event->target_id)];
                         bool vote_granted = false;
+                        bool leader_stepped_down = false;
                         if (event->term > voter.current_term())
                         {
+                                leader_stepped_down = voter.role() == NodeRole::leader;
                                 voter.set_current_term(event->term);
                                 voter.set_role(NodeRole::follower);
                                 voter.set_voted_for(std::nullopt);
@@ -110,7 +112,11 @@ namespace raftsim::events {
                         {
                                 voter.set_voted_for(event->candidate_id);
                                 vote_granted = true;
-                                if (voter.election_timer_generation() == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->target_id, voter.election_timer_generation() + 1))
+                        }
+                        if (vote_granted || leader_stepped_down)
+                        {
+                                const auto generation = voter.election_timer_generation();
+                                if (generation == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->target_id, generation + 1))
                                 {
                                         return false;
                                 }
@@ -138,10 +144,20 @@ namespace raftsim::events {
                         auto& candidate = (*event->nodes)[static_cast<std::size_t>(event->candidate_id)];
                         if (event->term > candidate.current_term())
                         {
+                                const bool was_leader = candidate.role() == NodeRole::leader;
                                 candidate.set_current_term(event->term);
                                 candidate.set_role(NodeRole::follower);
                                 candidate.set_voted_for(std::nullopt);
                                 candidate.clear_votes();
+                                if (was_leader)
+                                {
+                                        const auto generation = candidate.election_timer_generation();
+                                        if (generation == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->candidate_id, generation + 1))
+                                        {
+                                                return false;
+                                        }
+                                        candidate.increment_election_timer_generation();
+                                }
                                 return respond_to_pending_client_writes(*event, event->candidate_id);
                         }
                         if (candidate.role() != NodeRole::candidate || candidate.current_term() != event->term || !event->vote_granted)

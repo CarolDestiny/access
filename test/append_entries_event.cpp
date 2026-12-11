@@ -1,6 +1,7 @@
 #include "append_entries_event.hpp"
 
 #include "config.hpp"
+#include "election_timeout_event.hpp"
 
 #include <exception>
 #include <filesystem>
@@ -261,6 +262,26 @@ namespace {
                 const auto* response = dynamic_cast<const raftsim::events::AppendEntriesResponseEvent*>(event.get());
                 check(response && !response->success, "follower rejects a mismatched prefix");
         }
+
+        void check_timeout_after_higher_term_response()
+        {
+                using namespace raftsim::events;
+                Scheduler scheduler;
+                std::vector<NodeState> nodes(5);
+                const std::string network_name{"uniform"};
+                auto& leader = nodes[0];
+                leader.set_role(NodeRole::leader);
+                leader.set_current_term(1);
+                leader.increment_election_timer_generation();
+                const AppendEntriesResponseEvent response{SimTime{0}, 2, 0, 1, false, 0, scheduler, nodes,
+                        network_name, SimTime{10}, SimTime{10}, 7};
+                check(handle_append_entries(response) && leader.role() == NodeRole::follower && leader.current_term() == 2,
+                        "higher-term append response demotes leader");
+                std::unique_ptr<Event> event;
+                check(scheduler.pop_next(event) && event->at == SimTime{10} && handle_election_timeout(*event) &&
+                        leader.role() == NodeRole::candidate && leader.current_term() == 3,
+                        "former leader starts an election after the new timeout");
+        }
 }
 
 int main()
@@ -273,6 +294,7 @@ int main()
                 check_conflict_backtracking_repairs_uncommitted_suffix();
                 check_commit_stops_at_matched_prefix();
                 check_prefix_conflict_rejection();
+                check_timeout_after_higher_term_response();
                 return 0;
         }
         catch (const std::exception& error)
