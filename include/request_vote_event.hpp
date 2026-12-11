@@ -34,6 +34,8 @@ public:
                 std::uint64_t term,
                 raftsim::NodeId candidate_id,
                 raftsim::NodeId target_id,
+                std::uint64_t last_log_term,
+                std::uint64_t last_log_index,
                 raftsim::scheduler::Scheduler& scheduler,
                 std::vector<raftsim::NodeState>& nodes,
                 const std::string& network_name,
@@ -45,6 +47,8 @@ public:
         const std::uint64_t term;
         const raftsim::NodeId candidate_id;
         const raftsim::NodeId target_id;
+        const std::uint64_t last_log_term;
+        const std::uint64_t last_log_index;
 };
 
 class raftsim::events::RequestVoteResponseEvent final : public raftsim::scheduler::Event {

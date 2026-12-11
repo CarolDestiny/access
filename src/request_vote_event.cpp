@@ -15,13 +15,15 @@ namespace raftsim::events {
                 std::uint64_t term,
                 NodeId candidate_id,
                 NodeId target_id,
+                std::uint64_t last_log_term,
+                std::uint64_t last_log_index,
                 scheduler::Scheduler& scheduler,
                 std::vector<NodeState>& nodes,
                 const std::string& network_name,
                 std::chrono::milliseconds election_timeout_min,
                 std::chrono::milliseconds election_timeout_max,
                 std::uint64_t seed
-        ) noexcept : scheduler::Event{scheduler::EventId::request_vote_request, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, candidate_id{candidate_id}, target_id{target_id}
+        ) noexcept : scheduler::Event{scheduler::EventId::request_vote_request, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, term{term}, candidate_id{candidate_id}, target_id{target_id}, last_log_term{last_log_term}, last_log_index{last_log_index}
         {
         }
 
@@ -63,7 +65,10 @@ namespace raftsim::events {
                 {
                         return false;
                 }
-                auto event = std::make_unique<RequestVoteRequestEvent>(scheduler.now() + delay, term, candidate_id, target_id, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed);
+                const auto& log = nodes[static_cast<std::size_t>(candidate_id)].log();
+                const auto last_log_term = log.empty() ? std::uint64_t{0} : log.back().term;
+                const auto last_log_index = static_cast<std::uint64_t>(log.size());
+                auto event = std::make_unique<RequestVoteRequestEvent>(scheduler.now() + delay, term, candidate_id, target_id, last_log_term, last_log_index, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed);
                 return scheduler.schedule(std::move(event));
         }
 
@@ -95,7 +100,11 @@ namespace raftsim::events {
                                         return false;
                                 }
                         }
-                        if (event->term == voter.current_term() && (!voter.voted_for() || *voter.voted_for() == event->candidate_id))
+                        const auto& log = voter.log();
+                        const auto last_log_term = log.empty() ? std::uint64_t{0} : log.back().term;
+                        const bool log_up_to_date = event->last_log_term > last_log_term ||
+                                (event->last_log_term == last_log_term && event->last_log_index >= log.size());
+                        if (event->term == voter.current_term() && log_up_to_date && (!voter.voted_for() || *voter.voted_for() == event->candidate_id))
                         {
                                 voter.set_voted_for(event->candidate_id);
                                 vote_granted = true;

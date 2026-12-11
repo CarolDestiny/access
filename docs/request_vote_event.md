@@ -17,7 +17,8 @@
 - `handle_request_vote` 只接收基类 `scheduler::Event`，按集中事件编号识别请求或响应，再转换为对应派生类型。
 - 处理请求时，节点每个任期最多投一票；授予投票后会更新选举计时器 generation 并安排新的超时。
 - 处理响应时，候选人只统计当前任期内获准的票；收到多数票后转为 Leader。集合用于避免重复计票。
-- RequestVote 暂未比较候选人的日志新旧，也未应用网络 jitter。
+- 请求携带发送时的候选人日志末项。投票节点先比较末项任期，任期相同再比较索引；候选人日志更旧时拒绝投票。空日志的末项任期和索引均为 `0`。
+- 即使因日志较旧拒绝投票，收到更高任期的请求仍会更新本地任期。网络 jitter 尚未应用。
 - 事件通过基类保存调度器、节点集合及网络名称的引用；这些对象必须比排队中的事件存活更久。
 
 ## 接口详情
@@ -86,8 +87,18 @@ public:
         const std::uint64_t term;
         const NodeId candidate_id;
         const NodeId target_id;
+        const std::uint64_t last_log_term;
+        const std::uint64_t last_log_index;
 };
 ```
+
+| 字段 | 说明 |
+| --- | --- |
+| `term` | 候选人发起选举的任期。 |
+| `candidate_id` | 发出请求的候选节点。 |
+| `target_id` | 接收请求的投票节点。 |
+| `last_log_term` | 请求发出时，候选人最后一条日志的任期。 |
+| `last_log_index` | 请求发出时，候选人最后一条日志的索引。 |
 
 #### `RequestVoteResponseEvent`
 

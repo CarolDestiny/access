@@ -22,7 +22,7 @@
 - Simulator 初始化时依据 workload 的 `writes` 和 `interval_ms` 预先安排 [WorkloadWriteEvent](workload_write_event.md)。客户端挂靠节点 `0`，本地写请求立即处理，跨节点请求和响应按网络拓扑调度。收到重定向时，客户端按提示重发请求。
 - `current_leader` 找不到 Leader 或已有积压时，以及客户端收到 `leader_unknown` 或 `stale_redirect` 时，请求进入客户端 FIFO 队列。挂靠节点收到当前 Leader 的 AppendEntries，或挂靠节点作为 Leader 触发心跳定时事件时，队首请求依次重新投递。请求成功调度后出队，每次初始化清空队列。
 - 已提交日志推进到 `last_applied` 的状态机应用尚未实现。
-- 当前投票请求尚未比较日志新旧，也未应用网络 jitter。
+- 投票节点会拒绝日志更旧的候选人；比较规则见 [RequestVote 事件 API](request_vote_event.md)。网络 jitter 尚未应用。
 
 ## 接口详情
 
