@@ -5,12 +5,14 @@
 #include "config.hpp"
 #include "election_timeout_event.hpp"
 #include "node_state.hpp"
+#include "raft_validator.hpp"
 #include "request_vote_event.hpp"
 #include "workload_write_event.hpp"
 
 #include <algorithm>
 #include <iostream>
 #include <memory>
+#include <numeric>
 
 namespace raftsim {
         class Simulator::StopEvent final : public scheduler::Event {
@@ -47,6 +49,7 @@ namespace raftsim {
                 seed_ = seed;
                 scheduler_ = scheduler::Scheduler{};
                 nodes_.assign(static_cast<std::size_t>(node_count), NodeState{});
+                expected_commands_.clear();
                 deferred_writes_.clear();
 
                 for (NodeId node = 0; node < node_count; ++node)
@@ -60,7 +63,8 @@ namespace raftsim {
                 for (std::uint64_t request_id = 0; request_id < workload_writes_; ++request_id)
                 {
                         const auto at = workload_interval_ * static_cast<std::chrono::milliseconds::rep>(request_id + 1);
-                        if (!events::send_workload_write(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, at, request_id, "write-" + std::to_string(request_id)))
+                        expected_commands_.push_back("write-" + std::to_string(request_id));
+                        if (!events::send_workload_write(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, at, request_id, expected_commands_.back()))
                         {
                                 return false;
                         }
@@ -76,24 +80,28 @@ namespace raftsim {
                 return true;
         }
 
-        bool Simulator::exec()
+        bool Simulator::exec(RaftValidationResult& out)
         {
                 if (!initialized_)
                 {
                         return false;
                 }
+                initialized_ = false;
+                RaftValidator validator;
 
                 scheduler::EventPtr event;
                 while (scheduler_.pop_next(event))
                 {
                         bool stop{};
-                        if (!dispatch(*event, stop))
+                        if (!dispatch(*event, stop) || !validator.observe(nodes_))
                         {
                                 return false;
                         }
                         if (stop)
                         {
-                                return true;
+                                std::vector<NodeId> live_nodes(nodes_.size());
+                                std::iota(live_nodes.begin(), live_nodes.end(), NodeId{0});
+                                return validator.validate(nodes_, live_nodes, expected_commands_, out);
                         }
                 }
 

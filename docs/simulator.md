@@ -12,8 +12,8 @@
 ## 调用约定
 
 - 调用 [`init`](#init) 前，先通过 `raftsim::config::onload` 加载配置。
-- 每个 `Simulator` 实例运行一场实验；需要运行多个场景时，为每个场景创建独立实例。
-- `exec()` 在 stop 事件结束循环，或事件处理失败时返回。
+- 每次运行前调用 `init()`；同一个 `Simulator` 可以重新初始化。
+- `exec()` 正常停止后返回校验结果。当前故障注入尚未接入，校验时所有节点均视为存活。
 - 模拟器为每个节点保存一个封装的 `NodeState`，记录选举状态、日志条目、提交索引、已应用索引，以及 Leader 使用的日志复制进度。日志协议索引从 1 开始；索引 0 表示空前缀。
 - 初始化时，Simulator 调用 [`send_election_timeout`](election_timeout_event.md#send_election_timeout) 为每个节点安排选举超时。
 - Simulator 根据集中定义的 `EventId` 分发事件；协议处理由 [选举超时事件](election_timeout_event.md)、[RequestVote 事件](request_vote_event.md)和 [AppendEntries 事件](append_entries_event.md)模块完成。
@@ -49,9 +49,15 @@
 运行事件循环，直到遇到 stop 事件或事件处理失败。
 
 ```cpp
-[[nodiscard]] bool exec();
+[[nodiscard]] bool exec(
+        RaftValidationResult& out
+);
 ```
 
-**返回值**：处理 stop 事件并正常结束时返回 `true`；尚未成功初始化、事件队列在 stop 之前变空或事件处理失败时返回 `false`。
+| 参数 | 说明 |
+| --- | --- |
+| `out` | 正常结束时接收提交条数和各项校验结果。执行失败时保持不变。 |
+
+**返回值**：正常停止并完成校验时返回 `true`，各项检查是否通过由 `out` 报告。尚未成功初始化、事件处理失败、校验输入无效或队列提前变空时返回 `false`。
 
 [返回索引](#接口索引)

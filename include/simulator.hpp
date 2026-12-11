@@ -12,13 +12,14 @@
 #include <vector>
 
 namespace raftsim {
+        struct RaftValidationResult;
         class Simulator;
 }
 
 class raftsim::Simulator {
 public:
         [[nodiscard]] bool init(std::string_view scenario_name);
-        [[nodiscard]] bool exec();
+        [[nodiscard]] bool exec(RaftValidationResult& out);
 
 private:
         friend struct SimulatorTestAccess;
@@ -49,6 +50,7 @@ private:
         std::chrono::milliseconds election_timeout_max_{};
         std::uint64_t seed_{};
         std::vector<NodeState> nodes_;
+        std::vector<std::string> expected_commands_;
         std::deque<DeferredWrite> deferred_writes_;
         bool initialized_{};
 };

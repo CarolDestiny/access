@@ -3,6 +3,7 @@
 #include "append_entries_event.hpp"
 #include "client_write_event.hpp"
 #include "config.hpp"
+#include "raft_validator.hpp"
 #include "workload_write_event.hpp"
 
 #include <filesystem>
@@ -86,6 +87,12 @@ namespace {
             "workload": { "writes": 2, "interval_ms": 10 },
             "max_time_ms": 1000,
             "faults": []
+        },
+        "short": {
+            "network": "uniform",
+            "workload": { "writes": 2, "interval_ms": 10 },
+            "max_time_ms": 1,
+            "faults": []
         }
     }
 })json";
@@ -100,7 +107,8 @@ namespace {
         void check_simulator_lifecycle()
         {
                 raftsim::Simulator simulator;
-                check(!simulator.exec(), "exec before init fails");
+                raftsim::RaftValidationResult result{.committed_entries = 99};
+                check(!simulator.exec(result) && result.committed_entries == 99, "exec before init fails without changing the result");
                 check(!simulator.init("missing"), "unknown scenario fails initialization");
 
                 const TempDirectory temp;
@@ -108,9 +116,12 @@ namespace {
                 check(simulator.init("valid"), "initialize valid scenario");
                 std::ostringstream output;
                 auto* original_output = std::cerr.rdbuf(output.rdbuf());
-                const bool first_run_completed = simulator.exec();
+                const bool first_run_completed = simulator.exec(result);
                 std::cerr.rdbuf(original_output);
                 check(first_run_completed, "exec processes stop event and completes");
+                check(result.committed_entries == 2 && result.election_safety_passed &&
+                        result.committed_log_consistency_passed && result.majority_replication_passed &&
+                        result.expected_writes_passed, "normal run passes all validator checks");
                 check(output.str().find("started election for term ") != std::string::npos, "election timeout reaches candidate state");
                 check(output.str().find("became leader for term ") != std::string::npos, "candidate receives majority and becomes leader");
                 bool found_leader = false;
@@ -129,7 +140,13 @@ namespace {
                 check(simulator.init("valid"), "simulator can be reinitialized for another run");
                 raftsim::SimulatorTestAccess::check_retry_responses(simulator);
                 check(simulator.init("valid"), "reset the scenario after checking retry responses");
-                check(simulator.exec(), "reinitialized simulator completes");
+                check(simulator.exec(result) && result.committed_entries == 2 && result.expected_writes_passed,
+                        "reinitialized simulator validates from fresh state");
+                check(simulator.init("short"), "initialize a scenario that stops before any write");
+                check(simulator.exec(result), "a failed validation check does not fail the simulation");
+                check(result.committed_entries == 0 && result.election_safety_passed &&
+                        result.committed_log_consistency_passed && result.majority_replication_passed &&
+                        !result.expected_writes_passed, "report missing writes without retaining prior commits");
                 check(raftsim::config::unload(), "unload isolated test configuration");
         }
 }

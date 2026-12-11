@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "raft_validator.hpp"
 #include "simulator.hpp"
 
 #include <iostream>
@@ -71,11 +72,19 @@ int main(int argc, char* argv[])
                 }
 
                 std::cout << "Running scenario: " << scenario_name << '\n';
-                if (!simulator.exec())
+                raftsim::RaftValidationResult validation;
+                if (!simulator.exec(validation))
                 {
                         std::cerr << "Scenario failed: " << scenario_name << '\n';
                         return 1;
                 }
+
+                std::cout << "Validation: " << scenario_name
+                          << " committed_entries=" << validation.committed_entries
+                          << " election_safety=" << (validation.election_safety_passed ? "passed" : "failed")
+                          << " committed_log_consistency=" << (validation.committed_log_consistency_passed ? "passed" : "failed")
+                          << " majority_replication=" << (validation.majority_replication_passed ? "passed" : "failed")
+                          << " expected_writes=" << (validation.expected_writes_passed ? "passed" : "failed") << '\n';
         }
 
         (void)raftsim::config::unload();

@@ -19,6 +19,7 @@ add_executable(
         src/node_state.cpp
         src/client_write_event.cpp
         src/workload_write_event.cpp
+        src/raft_validator.cpp
 )
 
 target_include_directories(raftsim PRIVATE include)
@@ -59,6 +60,7 @@ if(BUILD_TESTING)
                 src/node_state.cpp
                 src/client_write_event.cpp
                 src/workload_write_event.cpp
+                src/raft_validator.cpp
         )
         target_include_directories(raftsim_simulator_test PRIVATE include)
         target_link_libraries(raftsim_simulator_test PRIVATE nlohmann_json::nlohmann_json)
@@ -76,6 +78,7 @@ if(BUILD_TESTING)
                 src/node_state.cpp
                 src/client_write_event.cpp
                 src/workload_write_event.cpp
+                src/raft_validator.cpp
         )
         target_include_directories(raftsim_election_timeout_event_test PRIVATE include)
         target_link_libraries(raftsim_election_timeout_event_test PRIVATE nlohmann_json::nlohmann_json)
@@ -145,6 +148,15 @@ if(BUILD_TESTING)
         target_link_libraries(raftsim_workload_write_event_test PRIVATE nlohmann_json::nlohmann_json)
         add_test(NAME workload_write_event COMMAND raftsim_workload_write_event_test)
 
+        add_executable(
+                raftsim_raft_validator_test
+                test/raft_validator.cpp
+                src/raft_validator.cpp
+                src/node_state.cpp
+        )
+        target_include_directories(raftsim_raft_validator_test PRIVATE include)
+        add_test(NAME raft_validator COMMAND raftsim_raft_validator_test)
+
         if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
                 get_filename_component(CXX_COMPILER_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
                 set_tests_properties(
@@ -156,6 +168,7 @@ if(BUILD_TESTING)
                         append_entries_event
                         client_write_event
                         workload_write_event
+                        raft_validator
                         PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CXX_COMPILER_BIN}"
                 )
         endif()
