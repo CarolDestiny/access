@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,8 +28,13 @@ private:
         class StopEvent;
         class LeaderCrashEvent;
         struct DeferredWrite;
+        struct Partition;
 
-        [[nodiscard]] bool init_leader_crashes();
+        [[nodiscard]] bool init_faults();
+        [[nodiscard]] bool init_partition(std::size_t index);
+        void activate_commit_triggered_partitions();
+        [[nodiscard]] bool is_valid_node(NodeId node) const noexcept;
+        [[nodiscard]] bool is_partitioned(NodeId from, NodeId to) const noexcept;
         [[nodiscard]] bool is_live(NodeId node) const noexcept;
         [[nodiscard]] bool find_live_leader(NodeId& out) const noexcept;
         [[nodiscard]] bool crash_leader();
@@ -46,6 +52,13 @@ private:
                 std::string command;
         };
 
+        struct Partition {
+                std::optional<scheduler::SimTime> start;
+                std::uint64_t after_committed_writes{};
+                scheduler::SimTime duration;
+                std::vector<bool> second_group;
+        };
+
         std::string scenario_name_;
         std::string network_name_;
         std::uint64_t workload_writes_{};
@@ -58,6 +71,7 @@ private:
         std::vector<NodeState> nodes_;
         std::vector<NodeId> live_nodes_;
         std::vector<std::uint64_t> commit_triggered_crashes_;
+        std::vector<Partition> partitions_;
         NodeId client_node_{};
         std::vector<std::string> expected_commands_;
         std::deque<DeferredWrite> deferred_writes_;

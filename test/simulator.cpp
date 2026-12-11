@@ -4,6 +4,7 @@
 #include "client_write_event.hpp"
 #include "config.hpp"
 #include "raft_validator.hpp"
+#include "request_vote_event.hpp"
 #include "workload_write_event.hpp"
 
 #include <filesystem>
@@ -25,6 +26,17 @@ namespace raftsim {
                 static void check_retry_responses(Simulator& simulator);
                 static void check_crash_delivery(Simulator& simulator);
                 static void check_crash_result(const Simulator& simulator);
+                static void check_partition_delivery(Simulator& simulator);
+                static void check_partition_recovery(Simulator& simulator);
+                static void check_commit_triggered_partition(const Simulator& simulator)
+                {
+                        if (simulator.partitions_.size() != 1 || !simulator.partitions_.front().start ||
+                                *simulator.partitions_.front().start <= std::chrono::milliseconds{80} ||
+                                *simulator.partitions_.front().start >= std::chrono::milliseconds{160})
+                        {
+                                throw std::runtime_error("partition starts on the first commit, not at initialization or the second write");
+                        }
+                }
         };
 }
 
@@ -108,6 +120,18 @@ namespace {
             "max_time_ms": 1000,
             "faults": [{"type": "crash_leader", "at_ms": 0}]
         },
+        "partitioned": {
+            "network": "uniform",
+            "workload": { "writes": 4, "interval_ms": 250 },
+            "max_time_ms": 1500,
+            "faults": [{"type": "partition", "at_ms": 60, "groups": [[0, 2, 3], [1, 4]], "duration_ms": 600}]
+        },
+        "partition_after_commit": {
+            "network": "uniform",
+            "workload": { "writes": 2, "interval_ms": 80 },
+            "max_time_ms": 1000,
+            "faults": [{"type": "partition", "after_committed_writes": 1, "groups": [[0, 2, 3], [1, 4]], "duration_ms": 100}]
+        },
         "short": {
             "network": "uniform",
             "workload": { "writes": 2, "interval_ms": 10 },
@@ -180,6 +204,15 @@ namespace {
                         "a time trigger without an elected Leader is skipped");
                 check(simulator.init("valid"), "reset before checking delivery to a crashed Leader");
                 raftsim::SimulatorTestAccess::check_crash_delivery(simulator);
+                check(simulator.init("partitioned"), "initialize timed network partition");
+                raftsim::SimulatorTestAccess::check_partition_delivery(simulator);
+                check(simulator.init("partitioned"), "reset timed network partition for integration test");
+                raftsim::SimulatorTestAccess::check_partition_recovery(simulator);
+                check(simulator.init("partition_after_commit"), "initialize commit-triggered network partition");
+                check(simulator.exec(result) && result.committed_entries == 2 && result.expected_writes_passed &&
+                        result.election_safety_passed && result.committed_log_consistency_passed && result.majority_replication_passed,
+                        "commit-triggered partition recovers and validates");
+                raftsim::SimulatorTestAccess::check_commit_triggered_partition(simulator);
                 check(raftsim::config::unload(), "unload isolated test configuration");
         }
 }
@@ -294,6 +327,121 @@ void raftsim::SimulatorTestAccess::check_crash_delivery(Simulator& simulator)
         check(simulator.deferred_writes_.size() == 1, "a dead Leader's delayed heartbeat cannot release the FIFO");
         check(scheduler.pop_next(event) && event->id == scheduler::EventId::append_entries_response && dispatch(*event),
                 "drop the response addressed to the dead Leader");
+}
+
+void raftsim::SimulatorTestAccess::check_partition_delivery(Simulator& simulator)
+{
+        using namespace std::chrono_literals;
+        using namespace events;
+        auto& scheduler = simulator.scheduler_;
+        auto& nodes = simulator.nodes_;
+        const auto& network = simulator.network_name_;
+        const auto min = simulator.election_timeout_min_;
+        const auto max = simulator.election_timeout_max_;
+        const auto seed = simulator.seed_;
+        scheduler = scheduler::Scheduler{};
+        const auto advance_to = [&scheduler](scheduler::SimTime time)
+        {
+                scheduler::EventPtr tick;
+                check(scheduler.schedule(std::make_unique<scheduler::Event>(scheduler::EventId::stop, time)) &&
+                        scheduler.pop_next(tick) && scheduler.now() == time, "advance to a partition boundary");
+        };
+        const auto dispatch = [&simulator](const scheduler::Event& event)
+        {
+                bool stop = true;
+                check(simulator.dispatch(event, stop) && !stop, "dispatch partition test event");
+        };
+        const auto vote = [&](NodeId from, NodeId to, std::uint64_t term)
+        {
+                dispatch(RequestVoteRequestEvent{scheduler.now(), term, from, to, 0, 0, scheduler, nodes, network, min, max, seed});
+        };
+        const auto clear_pending = [&scheduler]
+        {
+                // Reset the queue before testing the next timestamp in isolation.
+                scheduler = scheduler::Scheduler{};
+        };
+
+        advance_to(59ms);
+        vote(1, 0, 1);
+        check(nodes[0].current_term() == 1, "cross-group delivery works before the start");
+        clear_pending();
+        advance_to(60ms);
+        vote(1, 0, 2);
+        vote(0, 1, 2);
+        dispatch(RequestVoteResponseEvent{scheduler.now(), 3, 0, 1, true, scheduler, nodes, network, min, max, seed});
+        dispatch(AppendEntriesResponseEvent{scheduler.now(), 3, 0, 1, true, 0, scheduler, nodes, network, min, max, seed});
+        check(nodes[0].current_term() == 1 && nodes[1].current_term() == 0,
+                "the start instant drops requests in both directions and cross-group responses");
+        const ClientWriteEvent cross_group{scheduler.now(), 1, 8, "retry", scheduler, nodes, network, min, max, seed};
+        dispatch(cross_group);
+        dispatch(ClientWriteResponseEvent{scheduler.now(), cross_group, 1, 0, 9, ClientWriteFailure::leader_unknown, "lost reply"});
+        check(simulator.deferred_writes_.size() == 1 && simulator.deferred_writes_.front().request_id == 8,
+                "retry an undelivered write but not a lost response");
+        vote(2, 0, 2);
+        check(nodes[0].current_term() == 2, "same-group messages still arrive");
+        clear_pending();
+        advance_to(659ms);
+        vote(1, 0, 3);
+        check(nodes[0].current_term() == 2, "the link remains blocked just before recovery");
+        advance_to(660ms);
+        vote(1, 0, 3);
+        check(nodes[0].current_term() == 3, "delivery resumes at the exact recovery instant");
+}
+
+void raftsim::SimulatorTestAccess::check_partition_recovery(Simulator& simulator)
+{
+        using namespace std::chrono_literals;
+        auto& scheduler = simulator.scheduler_;
+        auto& nodes = simulator.nodes_;
+        RaftValidator validator;
+        bool saw_old_leader = false;
+        bool checked_recovery_boundary = false;
+        bool stop = false;
+        scheduler::EventPtr event;
+        while (scheduler.pop_next(event))
+        {
+                if (scheduler.now() >= 60ms && !saw_old_leader)
+                {
+                        saw_old_leader = true;
+                        check(nodes[1].role() == NodeRole::leader && nodes[1].commit_index() == 0,
+                                "the original Leader is in the two-node group at partition start");
+                        const events::ClientWriteEvent local{scheduler.now(), 1, 99, "minority-only", scheduler, nodes,
+                                simulator.network_name_, simulator.election_timeout_min_, simulator.election_timeout_max_, simulator.seed_, 1};
+                        check(simulator.dispatch(local, stop) && nodes[1].log().size() == 1,
+                                "the isolated Leader can append a local write");
+                }
+                if (scheduler.now() >= 660ms && !checked_recovery_boundary)
+                {
+                        checked_recovery_boundary = true;
+                        check(nodes[1].commit_index() == 0, "minority Leader did not commit its local write");
+                        bool majority_progress = false;
+                        for (const auto id : {0, 2, 3})
+                        {
+                                majority_progress |= nodes[id].role() == NodeRole::leader &&
+                                        nodes[id].current_term() > nodes[1].current_term() && nodes[id].commit_index() >= 2;
+                        }
+                        check(majority_progress, "majority group elects and commits during the partition");
+                }
+                check(simulator.dispatch(*event, stop) && validator.observe(nodes), "run and observe the partition scenario");
+                if (stop)
+                {
+                        break;
+                }
+        }
+        RaftValidationResult result;
+        check(stop && saw_old_leader && checked_recovery_boundary &&
+                validator.validate(nodes, simulator.live_nodes_, simulator.expected_commands_, result) &&
+                result.committed_entries == 4 && result.election_safety_passed && result.committed_log_consistency_passed &&
+                result.majority_replication_passed && result.expected_writes_passed, "partition scenario passes independent validation");
+        for (const auto& node : nodes)
+        {
+                check(node.commit_index() == 4 && node.log().size() == 4, "every node catches up after recovery");
+                for (std::size_t index = 0; index < node.log().size(); ++index)
+                {
+                        check(node.log()[index].command == simulator.expected_commands_[index],
+                                "the isolated uncommitted entry is overwritten and the final logs match");
+                }
+        }
 }
 
 int main()

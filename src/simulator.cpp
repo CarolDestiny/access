@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <numeric>
 
@@ -61,7 +62,7 @@ namespace raftsim {
                 client_node_ = events::default_client_node;
                 expected_commands_.clear();
                 deferred_writes_.clear();
-                if (!init_leader_crashes())
+                if (!init_faults())
                 {
                         return false;
                 }
@@ -94,9 +95,10 @@ namespace raftsim {
                 return true;
         }
 
-        bool Simulator::init_leader_crashes()
+        bool Simulator::init_faults()
         {
                 commit_triggered_crashes_.clear();
+                partitions_.clear();
                 std::size_t fault_count{};
                 if (!config::get_fault_count(scenario_name_, fault_count))
                 {
@@ -108,6 +110,14 @@ namespace raftsim {
                         if (!config::get_fault_type(scenario_name_, index, type))
                         {
                                 return false;
+                        }
+                        if (type == config::FaultType::partition)
+                        {
+                                if (!init_partition(index))
+                                {
+                                        return false;
+                                }
+                                continue;
                         }
                         if (type != config::FaultType::crash_leader)
                         {
@@ -126,6 +136,73 @@ namespace raftsim {
                         }
                 }
                 return true;
+        }
+
+        bool Simulator::init_partition(std::size_t index)
+        {
+                Partition partition{};
+                std::span<const NodeId> first_group;
+                std::span<const NodeId> second_group;
+                if (!config::get_fault_groups(scenario_name_, index, first_group, second_group) ||
+                        !config::get_fault_duration(scenario_name_, index, partition.duration))
+                {
+                        return false;
+                }
+                scheduler::SimTime at{};
+                if (config::get_fault_at(scenario_name_, index, at))
+                {
+                        partition.start = at;
+                }
+                else if (!config::get_fault_after_committed_writes(scenario_name_, index, partition.after_committed_writes))
+                {
+                        return false;
+                }
+                partition.second_group.resize(nodes_.size());
+                for (const auto node : second_group)
+                {
+                        partition.second_group[static_cast<std::size_t>(node)] = true;
+                }
+                partitions_.push_back(std::move(partition));
+                return true;
+        }
+
+        void Simulator::activate_commit_triggered_partitions()
+        {
+                for (auto& partition : partitions_)
+                {
+                        if (partition.start)
+                        {
+                                continue;
+                        }
+                        const auto reached_threshold = std::ranges::any_of(live_nodes_, [this, &partition](NodeId id)
+                        {
+                                const auto& node = nodes_[static_cast<std::size_t>(id)];
+                                return node.role() == NodeRole::leader && node.commit_index() >= partition.after_committed_writes;
+                        });
+                        if (reached_threshold)
+                        {
+                                partition.start = scheduler_.now();
+                        }
+                }
+        }
+
+        bool Simulator::is_valid_node(NodeId node) const noexcept
+        {
+                return node >= 0 && static_cast<std::size_t>(node) < nodes_.size();
+        }
+
+        bool Simulator::is_partitioned(NodeId from, NodeId to) const noexcept
+        {
+                if (from == to)
+                {
+                        return false;
+                }
+                const auto now = scheduler_.now();
+                return std::ranges::any_of(partitions_, [from, to, now](const Partition& partition)
+                {
+                        return partition.start && now >= *partition.start && now - *partition.start < partition.duration &&
+                                partition.second_group[static_cast<std::size_t>(from)] != partition.second_group[static_cast<std::size_t>(to)];
+                });
         }
 
         bool Simulator::is_live(NodeId node) const noexcept
@@ -210,6 +287,7 @@ namespace raftsim {
                         {
                                 return validator.validate(nodes_, live_nodes_, expected_commands_, out);
                         }
+                        activate_commit_triggered_partitions();
                         if (!check_commit_triggered_crash())
                         {
                                 return false;
@@ -223,7 +301,8 @@ namespace raftsim {
         bool Simulator::dispatch(const scheduler::Event& event, bool& stop_out)
         {
                 stop_out = false;
-                const auto deliver = [this, &event]<typename Message>(const NodeId Message::* recipient, auto handler)
+                const auto deliver = [this, &event]<typename Message>(const NodeId Message::* recipient, auto handler,
+                        const NodeId Message::* sender = nullptr)
                 {
                         const auto* message = dynamic_cast<const Message*>(&event);
                         if (!message)
@@ -231,8 +310,11 @@ namespace raftsim {
                                 return false;
                         }
                         const auto node = message->*recipient;
-                        return node >= 0 && static_cast<std::size_t>(node) < nodes_.size() &&
-                                (!is_live(node) || handler(event));
+                        if (!is_valid_node(node) || (sender && !is_valid_node(message->*sender)))
+                        {
+                                return false;
+                        }
+                        return !is_live(node) || (sender && is_partitioned(message->*sender, node)) || handler(event);
                 };
                 switch (event.id)
                 {
@@ -248,25 +330,29 @@ namespace raftsim {
                         case scheduler::EventId::election_timeout:
                                 return deliver(&events::ElectionTimeoutEvent::node, events::handle_election_timeout);
                         case scheduler::EventId::request_vote_request:
-                                return deliver(&events::RequestVoteRequestEvent::target_id, events::handle_request_vote);
+                                return deliver(&events::RequestVoteRequestEvent::target_id, events::handle_request_vote,
+                                        &events::RequestVoteRequestEvent::candidate_id);
                         case scheduler::EventId::request_vote_response:
-                                return deliver(&events::RequestVoteResponseEvent::candidate_id, events::handle_request_vote);
+                                return deliver(&events::RequestVoteResponseEvent::candidate_id, events::handle_request_vote,
+                                        &events::RequestVoteResponseEvent::voter_id);
                         case scheduler::EventId::append_entries_request:
                                 return deliver(&events::AppendEntriesRequestEvent::follower_id,
-                                        [this](const auto& request) { return handle_append_entries_request(request); });
+                                        [this](const auto& request) { return handle_append_entries_request(request); },
+                                        &events::AppendEntriesRequestEvent::leader_id);
                         case scheduler::EventId::append_entries_response:
-                                return deliver(&events::AppendEntriesResponseEvent::leader_id, events::handle_append_entries);
+                                return deliver(&events::AppendEntriesResponseEvent::leader_id, events::handle_append_entries,
+                                        &events::AppendEntriesResponseEvent::follower_id);
                         case scheduler::EventId::heartbeat_timeout:
                                 return deliver(&events::HeartbeatTimeoutEvent::leader_id,
                                         [this](const auto& timeout) { return handle_heartbeat_timeout(timeout); });
                         case scheduler::EventId::client_write:
                         {
                                 const auto* write = dynamic_cast<const events::ClientWriteEvent*>(&event);
-                                if (!write || write->target_id < 0 || static_cast<std::size_t>(write->target_id) >= nodes_.size())
+                                if (!write || !is_valid_node(write->target_id) || !is_valid_node(write->client_node))
                                 {
                                         return false;
                                 }
-                                if (!is_live(write->target_id))
+                                if (!is_live(write->target_id) || is_partitioned(write->client_node, write->target_id))
                                 {
                                         // The request never reached the server, so it is safe to retry.
                                         deferred_writes_.push_back({write->request_id, write->command});
@@ -276,7 +362,8 @@ namespace raftsim {
                         }
                         case scheduler::EventId::client_write_response:
                                 return deliver(&events::ClientWriteResponseEvent::client_node,
-                                        [this](const auto& response) { return handle_client_write_response(response); });
+                                        [this](const auto& response) { return handle_client_write_response(response); },
+                                        &events::ClientWriteResponseEvent::server_id);
                         case scheduler::EventId::workload_write:
                                 return handle_workload_write(event);
                 }
@@ -324,8 +411,9 @@ namespace raftsim {
         {
                 const auto& response = static_cast<const events::ClientWriteResponseEvent&>(event);
                 const auto* redirect = std::get_if<events::ClientWriteRedirect>(&response.result);
-                if (redirect && redirect->leader_id >= 0 && static_cast<std::size_t>(redirect->leader_id) < nodes_.size() &&
-                        redirect->leader_id != response.server_id && response.client_node == client_node_ && !is_live(redirect->leader_id))
+                if (redirect && is_valid_node(redirect->leader_id) && redirect->leader_id != response.server_id &&
+                        response.client_node == client_node_ &&
+                        (!is_live(redirect->leader_id) || is_partitioned(response.client_node, redirect->leader_id)))
                 {
                         if (redirect->command.empty())
                         {
@@ -358,11 +446,24 @@ namespace raftsim {
                 {
                         return true;
                 }
-                NodeId leader{};
-                if (write->target != events::WorkloadTarget::current_leader ||
-                        (deferred_writes_.empty() && find_live_leader(leader)))
+                if (write->target != events::WorkloadTarget::current_leader)
                 {
                         return events::handle_workload_write(event, live_nodes_, client_node_);
+                }
+                if (deferred_writes_.empty())
+                {
+                        std::vector<NodeId> reachable_nodes;
+                        std::ranges::copy_if(live_nodes_, std::back_inserter(reachable_nodes), [this](NodeId node)
+                        {
+                                return !is_partitioned(client_node_, node);
+                        });
+                        if (std::ranges::any_of(reachable_nodes, [this](NodeId node)
+                        {
+                                return nodes_[static_cast<std::size_t>(node)].role() == NodeRole::leader;
+                        }))
+                        {
+                                return events::handle_workload_write(event, reachable_nodes, client_node_);
+                        }
                 }
                 deferred_writes_.push_back({write->request_id, write->command});
                 return true;
@@ -371,7 +472,8 @@ namespace raftsim {
         bool Simulator::retry_deferred_writes(NodeId leader_id, std::uint64_t term)
         {
                 const auto& leader = nodes_[static_cast<std::size_t>(leader_id)];
-                if (!is_live(leader_id) || leader.role() != NodeRole::leader || leader.current_term() != term)
+                if (!is_live(leader_id) || is_partitioned(client_node_, leader_id) ||
+                        leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
                         return true;
                 }
