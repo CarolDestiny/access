@@ -1,5 +1,6 @@
 #include "append_entries_event.hpp"
 
+#include "client_write_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
 
@@ -195,7 +196,12 @@ namespace raftsim::events {
                                         follower.set_voted_for(std::nullopt);
                                 }
                                 follower.set_role(NodeRole::follower);
+                                follower.set_leader_hint(event->leader_id);
                                 follower.clear_votes();
+                                if (!respond_to_pending_client_writes(*event, event->follower_id))
+                                {
+                                        return false;
+                                }
                                 if (follower.election_timer_generation() == std::numeric_limits<std::uint64_t>::max() || !send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->follower_id, follower.election_timer_generation() + 1))
                                 {
                                         return false;
@@ -243,7 +249,7 @@ namespace raftsim::events {
                                 leader.set_role(NodeRole::follower);
                                 leader.set_voted_for(std::nullopt);
                                 leader.clear_votes();
-                                return true;
+                                return respond_to_pending_client_writes(*event, event->leader_id);
                         }
                         if (leader.role() != NodeRole::leader || leader.current_term() != event->term)
                         {
@@ -300,6 +306,10 @@ namespace raftsim::events {
                                         {
                                                 (void)leader.set_commit_index(index);
                                         }
+                                }
+                                if (!respond_to_pending_client_writes(*event, event->leader_id))
+                                {
+                                        return false;
                                 }
                         }
                         else if (next_index > 1)

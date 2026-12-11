@@ -93,7 +93,11 @@ namespace raftsim::events {
                 std::mt19937_64 random{event->seed ^ event->request_id};
                 std::uniform_int_distribution<std::size_t> choose{0, candidate_count - 1};
                 const auto target = candidates ? (*candidates)[choose(random)] : static_cast<NodeId>(choose(random));
-                ClientWriteEvent request{event->scheduler->now(), target, event->request_id, event->command, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed};
-                return handle_client_write(request);
+                if (target == default_client_node)
+                {
+                        ClientWriteEvent request{event->scheduler->now(), target, event->request_id, event->command, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed};
+                        return handle_client_write(request);
+                }
+                return send_client_write(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, target, event->request_id, event->command);
         }
 }

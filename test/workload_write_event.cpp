@@ -1,5 +1,6 @@
 #include "workload_write_event.hpp"
 
+#include "client_write_event.hpp"
 #include "config.hpp"
 
 #include <filesystem>
@@ -80,9 +81,9 @@ namespace {
         {
                 Scheduler scheduler;
                 std::vector<NodeState> nodes(3);
-                nodes[2].set_role(NodeRole::leader);
-                nodes[2].set_current_term(4);
-                nodes[2].initialize_replication_progress(nodes.size());
+                nodes[0].set_role(NodeRole::leader);
+                nodes[0].set_current_term(4);
+                nodes[0].initialize_replication_progress(nodes.size());
                 const std::string network_name{"uniform"};
                 check(scheduler.schedule(std::make_unique<Event>(raftsim::scheduler::EventId::stop, SimTime{5})), "schedule clock advancement event");
                 std::unique_ptr<Event> event;
@@ -96,8 +97,23 @@ namespace {
                 const auto* workload = dynamic_cast<const raftsim::events::WorkloadWriteEvent*>(event.get());
                 check(workload && workload->request_id == 21 && workload->command == "write-21", "workload event owns request data");
                 check(raftsim::events::handle_workload_write(*event), "handle workload write event");
-                check(nodes[2].log().size() == 1 && nodes[2].log()[0].command == "write-21", "write reaches current leader in the same handler");
+                check(nodes[0].log().size() == 1 && nodes[0].log()[0].command == "write-21", "write reaches the colocated leader in the same handler");
                 check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::append_entries_request, "only replication events are enqueued after workload handling");
+        }
+
+        void check_workload_write_uses_network_delay_for_remote_leader()
+        {
+                Scheduler scheduler;
+                std::vector<NodeState> nodes(3);
+                nodes[2].set_role(NodeRole::leader);
+                nodes[2].set_current_term(4);
+                const std::string network_name{"uniform"};
+                check(raftsim::events::send_workload_write(scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7, SimTime{5}, 21, "write-21"), "schedule workload for remote Leader");
+                std::unique_ptr<Event> event;
+                check(scheduler.pop_next(event) && raftsim::events::handle_workload_write(*event), "resolve Leader at workload time");
+                check(nodes[2].log().empty(), "remote Leader has not received the request yet");
+                check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::client_write && event->at == SimTime{6}, "deliver request after cross-node delay");
+                check(raftsim::events::handle_client_write(*event) && nodes[2].log().size() == 1, "remote Leader appends on delivery");
         }
 
         void check_workload_write_without_leader_is_not_appended()
@@ -123,6 +139,7 @@ int main()
         {
                 ConfigFixture config;
                 check_workload_write_targets_current_leader_without_requeue();
+                check_workload_write_uses_network_delay_for_remote_leader();
                 check_workload_write_without_leader_is_not_appended();
                 return 0;
         }

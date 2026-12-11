@@ -1,6 +1,7 @@
 #include "request_vote_event.hpp"
 
 #include "append_entries_event.hpp"
+#include "client_write_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
 
@@ -89,6 +90,10 @@ namespace raftsim::events {
                                 voter.set_role(NodeRole::follower);
                                 voter.set_voted_for(std::nullopt);
                                 voter.clear_votes();
+                                if (!respond_to_pending_client_writes(*event, event->target_id))
+                                {
+                                        return false;
+                                }
                         }
                         if (event->term == voter.current_term() && (!voter.voted_for() || *voter.voted_for() == event->candidate_id))
                         {
@@ -125,7 +130,7 @@ namespace raftsim::events {
                                 candidate.set_role(NodeRole::follower);
                                 candidate.set_voted_for(std::nullopt);
                                 candidate.clear_votes();
-                                return true;
+                                return respond_to_pending_client_writes(*event, event->candidate_id);
                         }
                         if (candidate.role() != NodeRole::candidate || candidate.current_term() != event->term || !event->vote_granted)
                         {

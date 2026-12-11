@@ -53,13 +53,46 @@ namespace raftsim {
                 return match_index_;
         }
 
+        const std::optional<NodeId>& NodeState::leader_hint() const noexcept
+        {
+                return leader_hint_;
+        }
+
+        void NodeState::set_leader_hint(NodeId leader) noexcept
+        {
+                leader_hint_ = leader;
+        }
+
+        const std::deque<NodeState::PendingClientWrite>& NodeState::pending_client_writes() const noexcept
+        {
+                return pending_client_writes_;
+        }
+
+        void NodeState::record_client_write(PendingClientWrite write)
+        {
+                pending_client_writes_.push_back(write);
+        }
+
+        void NodeState::pop_pending_client_write() noexcept
+        {
+                pending_client_writes_.pop_front();
+        }
+
         void NodeState::set_role(NodeRole role) noexcept
         {
                 role_ = role;
+                if (role != NodeRole::follower)
+                {
+                        leader_hint_.reset();
+                }
         }
 
         void NodeState::set_current_term(std::uint64_t term) noexcept
         {
+                if (current_term_ != term)
+                {
+                        leader_hint_.reset();
+                }
                 current_term_ = term;
         }
 

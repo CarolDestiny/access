@@ -1,15 +1,40 @@
 #include "client_write_event.hpp"
 
 #include "append_entries_event.hpp"
-#include "node_state.hpp"
+#include "config.hpp"
 
 #include <memory>
 #include <utility>
 
 namespace raftsim::events {
+        namespace {
+                bool valid_node(const std::vector<NodeState>& nodes, NodeId node)
+                {
+                        return node >= 0 && static_cast<std::size_t>(node) < nodes.size();
+                }
+
+                bool send_response(
+                        const scheduler::Event& context,
+                        NodeId server_id,
+                        NodeId client_node,
+                        std::uint64_t request_id,
+                        ClientWriteResult result
+                )
+                {
+                        scheduler::SimTime delay{};
+                        if (server_id != client_node && !config::base_delay(*context.network_name, server_id, client_node, delay))
+                        {
+                                return false;
+                        }
+                        auto response = std::make_unique<ClientWriteResponseEvent>(
+                                context.scheduler->now() + delay, context, server_id, client_node, request_id, std::move(result));
+                        return context.scheduler->schedule(std::move(response));
+                }
+        }
+
         ClientWriteEvent::ClientWriteEvent(
                 scheduler::SimTime at,
-                NodeId leader_id,
+                NodeId target_id,
                 std::uint64_t request_id,
                 std::string command,
                 scheduler::Scheduler& scheduler,
@@ -17,9 +42,28 @@ namespace raftsim::events {
                 const std::string& network_name,
                 std::chrono::milliseconds election_timeout_min,
                 std::chrono::milliseconds election_timeout_max,
-                std::uint64_t seed
-        ) : scheduler::Event{scheduler::EventId::client_write, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, leader_id{leader_id}, request_id{request_id}, command{std::move(command)}
+                std::uint64_t seed,
+                NodeId client_node,
+                std::optional<std::uint64_t> redirected_term
+        ) : scheduler::Event{scheduler::EventId::client_write, at, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed}, target_id{target_id}, request_id{request_id}, command{std::move(command)}, client_node{client_node}, redirected_term{redirected_term}
         {
+        }
+
+        ClientWriteResponseEvent::ClientWriteResponseEvent(
+                scheduler::SimTime at,
+                const scheduler::Event& context,
+                NodeId server_id,
+                NodeId client_node,
+                std::uint64_t request_id,
+                ClientWriteResult result
+        ) : scheduler::Event{scheduler::EventId::client_write_response, at}, server_id{server_id}, client_node{client_node}, request_id{request_id}, result{std::move(result)}
+        {
+                scheduler = context.scheduler;
+                nodes = context.nodes;
+                network_name = context.network_name;
+                election_timeout_min = context.election_timeout_min;
+                election_timeout_max = context.election_timeout_max;
+                seed = context.seed;
         }
 
         bool send_client_write(
@@ -29,31 +73,52 @@ namespace raftsim::events {
                 std::chrono::milliseconds election_timeout_min,
                 std::chrono::milliseconds election_timeout_max,
                 std::uint64_t seed,
-                NodeId leader_id,
+                NodeId target_id,
                 std::uint64_t request_id,
-                std::string command
+                std::string command,
+                NodeId client_node,
+                std::optional<std::uint64_t> redirected_term
         )
         {
-                if (leader_id < 0 || static_cast<std::size_t>(leader_id) >= nodes.size() || command.empty())
+                if (!valid_node(nodes, target_id) || !valid_node(nodes, client_node) || command.empty())
                 {
                         return false;
                 }
-                auto event = std::make_unique<ClientWriteEvent>(scheduler.now(), leader_id, request_id, std::move(command), scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed);
+                scheduler::SimTime delay{};
+                if (client_node != target_id && !config::base_delay(network_name, client_node, target_id, delay))
+                {
+                        return false;
+                }
+                auto event = std::make_unique<ClientWriteEvent>(scheduler.now() + delay, target_id, request_id, std::move(command), scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed, client_node, redirected_term);
                 return scheduler.schedule(std::move(event));
         }
 
         bool handle_client_write(const scheduler::Event& base_event)
         {
                 const auto* event = dynamic_cast<const ClientWriteEvent*>(&base_event);
-                if (!event || !event->nodes || event->leader_id < 0 || static_cast<std::size_t>(event->leader_id) >= event->nodes->size() || event->command.empty())
+                if (!event || !event->scheduler || !event->nodes || !event->network_name || !valid_node(*event->nodes, event->target_id) || !valid_node(*event->nodes, event->client_node) || event->command.empty())
                 {
                         return false;
                 }
 
-                auto& leader = (*event->nodes)[static_cast<std::size_t>(event->leader_id)];
-                if (leader.role() != NodeRole::leader)
+                auto& target = (*event->nodes)[static_cast<std::size_t>(event->target_id)];
+                if (target.role() != NodeRole::leader)
                 {
-                        return true;
+                        if (event->redirected_term && target.current_term() <= *event->redirected_term)
+                        {
+                                return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::stale_redirect);
+                        }
+                        if (const auto& hint = target.leader_hint())
+                        {
+                                return send_response(*event, event->target_id, event->client_node, event->request_id,
+                                        ClientWriteRedirect{*hint, target.current_term(), event->command});
+                        }
+                        return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::leader_unknown);
+                }
+                auto& leader = target;
+                if (event->redirected_term && leader.current_term() < *event->redirected_term)
+                {
+                        return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::stale_redirect);
                 }
                 if (leader.next_index().size() != event->nodes->size())
                 {
@@ -63,9 +128,15 @@ namespace raftsim::events {
                 {
                         return false;
                 }
+                const auto log_index = static_cast<std::uint64_t>(leader.log().size());
+                leader.record_client_write({log_index, event->request_id, event->client_node});
+                if (event->nodes->size() == 1)
+                {
+                        return leader.set_commit_index(log_index) && respond_to_pending_client_writes(*event, event->target_id);
+                }
                 for (NodeId follower = 0; follower < static_cast<NodeId>(event->nodes->size()); ++follower)
                 {
-                        if (follower == event->leader_id)
+                        if (follower == event->target_id)
                         {
                                 continue;
                         }
@@ -77,10 +148,53 @@ namespace raftsim::events {
                                 return false;
                         }
                         std::vector<NodeState::LogEntry> entries(leader.log().begin() + static_cast<std::ptrdiff_t>(next_index - 1), leader.log().end());
-                        if (!send_append_entries(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->leader_id, follower, leader.current_term(), previous_index, previous_term, std::move(entries), leader.commit_index()))
+                        if (!send_append_entries(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, event->target_id, follower, leader.current_term(), previous_index, previous_term, std::move(entries), leader.commit_index()))
                         {
                                 return false;
                         }
+                }
+                return true;
+        }
+
+        bool handle_client_write_response(const scheduler::Event& base_event)
+        {
+                const auto* event = dynamic_cast<const ClientWriteResponseEvent*>(&base_event);
+                if (!event || !event->scheduler || !event->nodes || !event->network_name || !valid_node(*event->nodes, event->server_id) || !valid_node(*event->nodes, event->client_node))
+                {
+                        return false;
+                }
+                if (const auto* redirect = std::get_if<ClientWriteRedirect>(&event->result))
+                {
+                        return redirect->leader_id != event->server_id && send_client_write(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, redirect->leader_id, event->request_id, redirect->command, event->client_node, redirect->term);
+                }
+                return true;
+        }
+
+        bool respond_to_pending_client_writes(const scheduler::Event& event, NodeId server_id)
+        {
+                if (!event.scheduler || !event.nodes || !event.network_name || !valid_node(*event.nodes, server_id))
+                {
+                        return false;
+                }
+                auto& server = (*event.nodes)[static_cast<std::size_t>(server_id)];
+                const auto& pending = server.pending_client_writes();
+                while (!pending.empty())
+                {
+                        const auto& write = pending.front();
+                        ClientWriteResult result = ClientWriteSuccess{};
+                        if (write.log_index > server.commit_index())
+                        {
+                                if (server.role() == NodeRole::leader)
+                                {
+                                        break;
+                                }
+                                result = ClientWriteFailure::leadership_lost;
+                        }
+                        if (!send_response(event, server_id, write.client_node, write.request_id, std::move(result)))
+                        {
+                                return false;
+                        }
+                        server.pop_pending_client_write();
                 }
                 return true;
         }

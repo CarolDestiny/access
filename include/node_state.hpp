@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <set>
 #include <string>
@@ -27,6 +28,18 @@ public:
                 std::uint64_t term{};
                 std::string command;
         };
+
+        struct PendingClientWrite {
+                std::uint64_t log_index;
+                std::uint64_t request_id;
+                NodeId client_node;
+        };
+
+        [[nodiscard]] const std::optional<NodeId>& leader_hint() const noexcept;
+        void set_leader_hint(NodeId leader) noexcept;
+        [[nodiscard]] const std::deque<PendingClientWrite>& pending_client_writes() const noexcept;
+        void record_client_write(PendingClientWrite write);
+        void pop_pending_client_write() noexcept;
 
         [[nodiscard]] NodeRole role() const noexcept;
         [[nodiscard]] std::uint64_t current_term() const noexcept;
@@ -68,4 +81,6 @@ private:
         std::uint64_t last_applied_{};
         std::vector<std::uint64_t> next_index_;
         std::vector<std::uint64_t> match_index_;
+        std::optional<NodeId> leader_hint_;
+        std::deque<PendingClientWrite> pending_client_writes_;
 };

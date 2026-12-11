@@ -7,7 +7,7 @@
 | 分类 | 接口 | 功能 |
 | --- | --- | --- |
 | **发送** | [`send_workload_write`](#send_workload_write) | 按指定虚拟时间安排一次 workload 写入 |
-| **处理** | [`handle_workload_write`](#handle_workload_write) | 解析当前 Leader 并立即处理客户端写请求 |
+| **处理** | [`handle_workload_write`](#handle_workload_write) | 解析目标并投递客户端写请求 |
 | **事件** | [`WorkloadWriteEvent`](#workloadwriteevent) | 携带 workload 写请求数据 |
 
 ## 调用约定
@@ -15,8 +15,8 @@
 - 每个配置写入对应一个独立 WorkloadWriteEvent；事件拥有请求编号和命令。
 - Simulator 初始化时按 `workload.interval_ms * (request_id + 1)` 安排全部写入事件。
 - 事件目标策略支持当前 Leader、随机 Follower 和随机节点；默认策略为当前 Leader。
-- 若策略要求当前 Leader 但当前没有 Leader，本次事件不产生客户端写请求；下一阶段将实现请求积压与 Leader 当选通知。
-- workload handler 在本次事件处理中直接调用 ClientWrite handler，不再额外排队一个客户端写事件；AppendEntries 复制消息仍正常进入 Scheduler。
+- 若策略要求当前 Leader 但当前没有 Leader，本次事件会跳过该次写入。
+- 客户端默认挂靠节点 `0`。同节点写请求在当前调用中处理，跨节点写请求按网络拓扑调度。
 - 请求选择以配置 seed 与 request_id 组合，使同一配置可复现。
 - 没有 Leader 时的请求积压和 Leader 当选通知尚未实现。
 
@@ -72,7 +72,7 @@
 
 #### `handle_workload_write`
 
-在 workload 事件处理期间解析目标节点，并在当前事件调用栈内处理客户端写请求。
+在 workload 事件处理期间解析目标节点，并按客户端挂靠位置投递写请求。
 
 ```cpp
 [[nodiscard]] bool handle_workload_write(

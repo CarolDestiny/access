@@ -117,6 +117,8 @@ namespace raftsim {
                                 return events::handle_heartbeat_timeout(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                         case scheduler::EventId::client_write:
                                 return events::handle_client_write(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                        case scheduler::EventId::client_write_response:
+                                return events::handle_client_write_response(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                         case scheduler::EventId::workload_write:
                                 return events::handle_workload_write(event) ? DispatchResult::continue_loop : DispatchResult::failure;
                 }
