@@ -30,6 +30,15 @@ namespace raftsim {
                 }
         };
 
+        class Simulator::NodeCrashEvent final : public scheduler::Event {
+        public:
+                NodeCrashEvent(scheduler::SimTime at, NodeId node) noexcept : Event{scheduler::EventId::node_crash, at}, target{node}
+                {
+                }
+
+                const NodeId target;
+        };
+
         bool Simulator::init(std::string_view scenario_name)
         {
                 initialized_ = false;
@@ -120,18 +129,42 @@ namespace raftsim {
                                 }
                                 continue;
                         }
-                        if (type != config::FaultType::crash_leader)
+                        std::optional<NodeId> target;
+                        if (type == config::FaultType::crash_node)
                         {
-                                continue;
+                                NodeId id{};
+                                if (!config::get_fault_node(scenario_name_, index, id))
+                                {
+                                        return false;
+                                }
+                                target = id;
                         }
+                        else if (type != config::FaultType::crash_leader)
+                        {
+                                return false;
+                        }
+
                         std::uint64_t threshold{};
-                        scheduler::SimTime at{};
                         if (config::get_fault_after_committed_writes(scenario_name_, index, threshold))
                         {
-                                commit_triggered_crashes_.push_back(threshold);
+                                commit_triggered_crashes_.push_back({threshold, target});
+                                continue;
                         }
-                        else if (!config::get_fault_at(scenario_name_, index, at) ||
-                                !scheduler_.schedule(std::make_unique<LeaderCrashEvent>(at)))
+                        scheduler::SimTime at{};
+                        if (!config::get_fault_at(scenario_name_, index, at))
+                        {
+                                return false;
+                        }
+                        scheduler::EventPtr crash;
+                        if (target)
+                        {
+                                crash = std::make_unique<NodeCrashEvent>(at, *target);
+                        }
+                        else
+                        {
+                                crash = std::make_unique<LeaderCrashEvent>(at);
+                        }
+                        if (!scheduler_.schedule(std::move(crash)))
                         {
                                 return false;
                         }
@@ -228,19 +261,29 @@ namespace raftsim {
         bool Simulator::crash_leader()
         {
                 NodeId leader{};
-                if (!find_live_leader(leader))
+                return find_live_leader(leader) && crash_node(leader);
+        }
+
+        bool Simulator::crash_node(NodeId id)
+        {
+                if (!is_valid_node(id))
                 {
                         return false;
                 }
-                const auto& node = nodes_[static_cast<std::size_t>(leader)];
-                std::cerr << '[' << scheduler_.now().count() << " ms] Leader " << leader
+                if (!is_live(id))
+                {
+                        return true;
+                }
+                const auto& node = nodes_[static_cast<std::size_t>(id)];
+                const bool leader = node.role() == NodeRole::leader;
+                std::cerr << '[' << scheduler_.now().count() << " ms] " << (leader ? "Leader " : "Node ") << id
                           << " crashed in term " << node.current_term() << " at commit index " << node.commit_index() << '\n';
-                if (!first_leader_crash_)
+                if (leader && !first_leader_crash_)
                 {
                         first_leader_crash_ = LeaderCrash{scheduler_.now(), node.current_term()};
                 }
-                std::erase(live_nodes_, leader);
-                if (client_node_ == leader && !live_nodes_.empty())
+                std::erase(live_nodes_, id);
+                if (client_node_ == id && !live_nodes_.empty())
                 {
                         client_node_ = live_nodes_.front();
                 }
@@ -255,15 +298,15 @@ namespace raftsim {
                         return true;
                 }
                 const auto committed = nodes_[static_cast<std::size_t>(leader)].commit_index();
-                const auto trigger = std::ranges::find_if(commit_triggered_crashes_, [committed](std::uint64_t threshold)
+                const auto trigger = std::ranges::find_if(commit_triggered_crashes_, [committed](const CommitTriggeredCrash& crash)
                 {
-                        return committed >= threshold;
+                        return committed >= crash.threshold;
                 });
                 if (trigger == commit_triggered_crashes_.end())
                 {
                         return true;
                 }
-                if (!crash_leader())
+                if (!crash_node(trigger->target.value_or(leader)))
                 {
                         return false;
                 }
@@ -364,6 +407,11 @@ namespace raftsim {
                                 NodeId leader{};
                                 return dynamic_cast<const LeaderCrashEvent*>(&event) &&
                                         (!find_live_leader(leader) || crash_leader());
+                        }
+                        case scheduler::EventId::node_crash:
+                        {
+                                const auto* crash = dynamic_cast<const NodeCrashEvent*>(&event);
+                                return crash && crash_node(crash->target);
                         }
                         case scheduler::EventId::election_timeout:
                                 return deliver(&events::ElectionTimeoutEvent::node, events::handle_election_timeout);

@@ -26,6 +26,7 @@ namespace raftsim {
                 static void check_retry_responses(Simulator& simulator);
                 static void check_crash_delivery(Simulator& simulator);
                 static void check_crash_result(const Simulator& simulator);
+                static void check_follower_crash(const Simulator& simulator);
                 static void check_partition_delivery(Simulator& simulator);
                 static void check_partition_recovery(Simulator& simulator);
                 static void check_commit_triggered_partition(const Simulator& simulator)
@@ -120,6 +121,19 @@ namespace {
             "max_time_ms": 1000,
             "faults": [{"type": "crash_leader", "at_ms": 0}]
         },
+        "timed_node_crash": {
+            "network": "uniform",
+            "workload": { "writes": 4, "interval_ms": 30 },
+            "max_time_ms": 1000,
+            "faults": [{"type": "crash_node", "node": 0, "at_ms": 55},
+                       {"type": "crash_node", "node": 0, "at_ms": 65}]
+        },
+        "commit_node_crash": {
+            "network": "uniform",
+            "workload": { "writes": 4, "interval_ms": 30 },
+            "max_time_ms": 1000,
+            "faults": [{"type": "crash_node", "node": 1, "after_committed_writes": 1}]
+        },
         "partitioned": {
             "network": "uniform",
             "workload": { "writes": 4, "interval_ms": 250 },
@@ -191,7 +205,7 @@ namespace {
                 check(result.committed_entries == 0 && result.election_safety_passed &&
                         result.committed_log_consistency_passed && result.majority_replication_passed &&
                         !result.expected_writes_passed, "report missing writes without retaining prior commits");
-                for (const auto* scenario : {"crash", "timed_crash"})
+                for (const auto* scenario : {"crash", "timed_crash", "commit_node_crash"})
                 {
                         check(simulator.init(scenario), "initialize Leader crash scenario");
                         raftsim::SimulationResult run;
@@ -207,6 +221,11 @@ namespace {
                 check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.expected_writes_passed &&
                         !run.reelection_time && !run.logs_consistent_after_heal,
                         "a skipped time trigger does not measure an ordinary election");
+                check(simulator.init("timed_node_crash"), "initialize timed crash of the client host");
+                check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.expected_writes_passed &&
+                        run.validation.majority_replication_passed && !run.reelection_time,
+                        "Follower crash does not require reelection or stop writes");
+                raftsim::SimulatorTestAccess::check_follower_crash(simulator);
                 check(simulator.init("valid"), "reset before checking delivery to a crashed Leader");
                 raftsim::SimulatorTestAccess::check_crash_delivery(simulator);
                 check(simulator.init("partitioned"), "initialize timed network partition");
@@ -297,6 +316,17 @@ void raftsim::SimulatorTestAccess::check_crash_result(const Simulator& simulator
                                 "the old Leader remains frozen at the crash threshold and is replaced in a higher term");
                 }
         }
+}
+
+void raftsim::SimulatorTestAccess::check_follower_crash(const Simulator& simulator)
+{
+        check(simulator.live_nodes_.size() == 4 && !simulator.is_live(0) && simulator.client_node_ == 1,
+                "only the configured Follower stays down and the client moves to a live node");
+        check(simulator.nodes_[0].role() == NodeRole::follower && simulator.nodes_[0].commit_index() == 1 &&
+                simulator.nodes_[0].log().size() == 1, "the crashed Follower no longer processes replication");
+        NodeId leader{};
+        check(simulator.find_live_leader(leader) && leader == 1 && simulator.nodes_[1].current_term() == 4,
+                "crashing a Follower does not replace the Leader or advance its term");
 }
 
 void raftsim::SimulatorTestAccess::check_crash_delivery(Simulator& simulator)

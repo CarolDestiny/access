@@ -35,6 +35,8 @@ private:
 
         class StopEvent;
         class LeaderCrashEvent;
+        class NodeCrashEvent;
+        struct CommitTriggeredCrash;
         struct DeferredWrite;
         struct Partition;
         struct LeaderCrash;
@@ -46,6 +48,7 @@ private:
         [[nodiscard]] bool is_partitioned(NodeId from, NodeId to) const noexcept;
         [[nodiscard]] bool is_live(NodeId node) const noexcept;
         [[nodiscard]] bool find_live_leader(NodeId& out) const noexcept;
+        [[nodiscard]] bool crash_node(NodeId id);
         [[nodiscard]] bool crash_leader();
         [[nodiscard]] bool check_commit_triggered_crash();
         [[nodiscard]] bool dispatch(const scheduler::Event& event, bool& stop_out);
@@ -55,6 +58,11 @@ private:
         [[nodiscard]] bool handle_client_write_response(const scheduler::Event& event);
         [[nodiscard]] bool handle_workload_write(const scheduler::Event& event);
         [[nodiscard]] bool retry_deferred_writes(NodeId leader_id, std::uint64_t term);
+
+        struct CommitTriggeredCrash {
+                std::uint64_t threshold;
+                std::optional<NodeId> target;
+        };
 
         struct DeferredWrite {
                 std::uint64_t request_id;
@@ -84,7 +92,7 @@ private:
         std::uint64_t seed_{};
         std::vector<NodeState> nodes_;
         std::vector<NodeId> live_nodes_;
-        std::vector<std::uint64_t> commit_triggered_crashes_;
+        std::vector<CommitTriggeredCrash> commit_triggered_crashes_;
         std::vector<Partition> partitions_;
         std::optional<LeaderCrash> first_leader_crash_;
         NodeId client_node_{};

@@ -31,7 +31,8 @@ enum class raftsim::scheduler::EventId : std::uint32_t
         client_write = 7,
         workload_write = 8,
         client_write_response = 9,
-        leader_crash = 10
+        leader_crash = 10,
+        node_crash = 11
 };
 
 struct raftsim::scheduler::Event {

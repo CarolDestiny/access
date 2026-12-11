@@ -14,7 +14,8 @@
 - 调用 [`init`](#init) 前，先通过 `raftsim::config::onload` 加载配置。
 - 每次运行前调用 `init()`；同一个 `Simulator` 可以重新初始化。
 - `exec()` 正常停止后返回校验结果，最终多数复制检查只计入存活节点，多数门槛仍按配置的集群大小计算。
-- `crash_leader` 可按 `after_committed_writes` 或 `at_ms` 触发，每项故障最多触发一次。定时触发时若没有存活 Leader，则跳过该项故障。宕机节点不恢复，保留已有日志，但不再处理收到的消息或定时器；此前已发出的消息仍可送达存活节点。`crash_node` 暂未接入。
+- `crash_leader` 可按 `after_committed_writes` 或 `at_ms` 触发，每项故障最多触发一次。定时触发时若没有存活 Leader，则跳过该项故障。宕机节点不恢复，保留已有日志，但不再处理收到的消息或定时器；此前已发出的消息仍可送达存活节点。
+- `crash_node` 使用相同的宕机规则，但目标由配置中的 `node` 指定。`at_ms` 到时处理内部事件；`after_committed_writes` 达到阈值后直接执行。目标已宕机时跳过；目标当时是 Leader 时计入重选测量。
 - `partition` 可按 `at_ms` 或 `after_committed_writes` 触发。以消息送达时间为准，在分区开始（含）至 `duration_ms` 到期（不含）期间双向丢弃跨组消息；有重叠分区时，任一生效分区阻断链路即丢弃。组内通信和节点定时器照常运行。到期后只恢复连通，不重置节点，也不补发已丢弃的消息。
 - 模拟器为每个节点保存一个封装的 `NodeState`，记录选举状态、日志条目、提交索引、已应用索引，以及 Leader 使用的日志复制进度。日志协议索引从 1 开始；索引 0 表示空前缀。
 - 初始化时，Simulator 调用 [`send_election_timeout`](election_timeout_event.md#send_election_timeout) 为每个节点安排选举超时。
