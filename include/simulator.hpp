@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,7 +21,14 @@ public:
         [[nodiscard]] bool exec();
 
 private:
+        friend struct SimulatorTestAccess;
+
         class StopEvent;
+
+        struct DeferredWrite {
+                std::uint64_t request_id;
+                std::string command;
+        };
 
         enum class DispatchResult
         {
@@ -31,6 +39,11 @@ private:
 
         [[nodiscard]] DispatchResult dispatch(const scheduler::Event& event);
         [[nodiscard]] DispatchResult handle_stop(const scheduler::Event& event);
+        [[nodiscard]] bool handle_append_entries_request(const scheduler::Event& event);
+        [[nodiscard]] bool handle_heartbeat_timeout(const scheduler::Event& event);
+        [[nodiscard]] bool handle_client_write_response(const scheduler::Event& event);
+        [[nodiscard]] bool handle_workload_write(const scheduler::Event& event);
+        [[nodiscard]] bool retry_deferred_writes(NodeId leader_id, std::uint64_t term);
 
         std::string scenario_name_;
         std::string network_name_;
@@ -42,5 +55,6 @@ private:
         std::chrono::milliseconds election_timeout_max_{};
         std::uint64_t seed_{};
         std::vector<NodeState> nodes_;
+        std::deque<DeferredWrite> deferred_writes_;
         bool initialized_{};
 };

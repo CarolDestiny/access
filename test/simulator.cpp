@@ -1,6 +1,9 @@
 #include "simulator.hpp"
 
+#include "append_entries_event.hpp"
+#include "client_write_event.hpp"
 #include "config.hpp"
+#include "workload_write_event.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -10,6 +13,17 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+
+namespace raftsim {
+        struct SimulatorTestAccess {
+                static const auto& nodes(const Simulator& simulator)
+                {
+                        return simulator.nodes_;
+                }
+
+                static void check_retry_responses(Simulator& simulator);
+        };
+}
 
 namespace {
         namespace fs = std::filesystem;
@@ -99,11 +113,72 @@ namespace {
                 check(first_run_completed, "exec processes stop event and completes");
                 check(output.str().find("started election for term ") != std::string::npos, "election timeout reaches candidate state");
                 check(output.str().find("became leader for term ") != std::string::npos, "candidate receives majority and becomes leader");
+                bool found_leader = false;
+                for (const auto& node : raftsim::SimulatorTestAccess::nodes(simulator))
+                {
+                        if (node.role() == raftsim::NodeRole::leader)
+                        {
+                                found_leader = true;
+                                check(node.commit_index() == 2 && node.log().size() == 2 &&
+                                        node.log()[0].command == "write-0" && node.log()[1].command == "write-1",
+                                        "the pre-election write and the following write commit in FIFO order");
+                        }
+                }
+                check(found_leader, "a Leader remains at the end of the scenario");
 
                 check(simulator.init("valid"), "simulator can be reinitialized for another run");
+                raftsim::SimulatorTestAccess::check_retry_responses(simulator);
+                check(simulator.init("valid"), "reset the scenario after checking retry responses");
                 check(simulator.exec(), "reinitialized simulator completes");
                 check(raftsim::config::unload(), "unload isolated test configuration");
         }
+}
+
+void raftsim::SimulatorTestAccess::check_retry_responses(Simulator& simulator)
+{
+        using events::ClientWriteEvent;
+        using events::ClientWriteFailure;
+        using events::ClientWriteResponseEvent;
+        using events::HeartbeatTimeoutEvent;
+        using events::WorkloadTarget;
+        using events::WorkloadWriteEvent;
+        using scheduler::EventId;
+
+        auto& scheduler = simulator.scheduler_;
+        auto& nodes = simulator.nodes_;
+        const auto& network = simulator.network_name_;
+        const auto min = simulator.election_timeout_min_;
+        const auto max = simulator.election_timeout_max_;
+        const auto seed = simulator.seed_;
+        scheduler = scheduler::Scheduler{};
+        const ClientWriteEvent write{scheduler.now(), 0, 8, "first", scheduler, nodes, network, min, max, seed};
+        check(simulator.dispatch(write) == Simulator::DispatchResult::continue_loop, "dispatch a write with no known Leader");
+        scheduler::EventPtr event;
+        check(scheduler.pop_next(event) && event->id == EventId::client_write_response &&
+                simulator.dispatch(*event) == Simulator::DispatchResult::continue_loop, "dispatch the retryable response");
+
+        nodes[0].set_current_term(2);
+        nodes[0].set_role(NodeRole::leader);
+        const ClientWriteResponseEvent stale{scheduler.now(), write, 1, 0, 9, ClientWriteFailure::stale_redirect, "second"};
+        const ClientWriteResponseEvent lost{scheduler.now(), write, 1, 0, 10, ClientWriteFailure::leadership_lost};
+        check(simulator.dispatch(stale) == Simulator::DispatchResult::continue_loop &&
+                simulator.dispatch(lost) == Simulator::DispatchResult::continue_loop, "receive stale redirect and leadership loss responses");
+        const WorkloadWriteEvent next{scheduler.now(), 11, "third", WorkloadTarget::current_leader, scheduler, nodes, network, min, max, seed};
+        check(simulator.dispatch(next) == Simulator::DispatchResult::continue_loop && nodes[0].log().empty(), "fresh workload joins the tail while the queue is nonempty");
+
+        const HeartbeatTimeoutEvent old_heartbeat{scheduler.now(), 0, 1, simulator.workload_interval_, scheduler, nodes, network, min, max, seed};
+        check(simulator.dispatch(old_heartbeat) == Simulator::DispatchResult::continue_loop && !scheduler.pop_next(event), "stale heartbeat does not release the queue");
+        const HeartbeatTimeoutEvent heartbeat{scheduler.now(), 0, 2, simulator.workload_interval_, scheduler, nodes, network, min, max, seed};
+        check(simulator.dispatch(heartbeat) == Simulator::DispatchResult::continue_loop, "colocated Leader heartbeat releases the queue");
+        for (const auto request_id : {8, 9, 11})
+        {
+                check(scheduler.pop_next(event) && event->id == EventId::client_write, "pop rescheduled client write");
+                const auto& retry = static_cast<const ClientWriteEvent&>(*event);
+                check(retry.request_id == static_cast<std::uint64_t>(request_id) && retry.target_id == 0, "retries keep request identity and FIFO order");
+                check(simulator.dispatch(retry) == Simulator::DispatchResult::continue_loop, "deliver rescheduled client write");
+        }
+        check(nodes[0].log().size() == 3 && nodes[0].log()[0].command == "first" &&
+                nodes[0].log()[1].command == "second" && nodes[0].log()[2].command == "third", "the FIFO preserves commands and omits leadership_lost");
 }
 
 int main()

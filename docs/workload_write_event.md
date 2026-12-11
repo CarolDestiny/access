@@ -15,10 +15,9 @@
 - 每个配置写入对应一个独立 WorkloadWriteEvent；事件拥有请求编号和命令。
 - Simulator 初始化时按 `workload.interval_ms * (request_id + 1)` 安排全部写入事件。
 - 事件目标策略支持当前 Leader、随机 Follower 和随机节点；默认策略为当前 Leader。
-- 若策略要求当前 Leader 但当前没有 Leader，本次事件会跳过该次写入。
+- `current_leader` 找不到 Leader 或已有积压时，Simulator 将本次写入加入客户端 FIFO 队列。
 - 客户端默认挂靠节点 `0`。同节点写请求在当前调用中处理，跨节点写请求按网络拓扑调度。
 - 请求选择以配置 seed 与 request_id 组合，使同一配置可复现。
-- 没有 Leader 时的请求积压和 Leader 当选通知尚未实现。
 
 ## 接口详情
 
@@ -84,7 +83,7 @@
 | --- | --- |
 | `event` | WorkloadWriteEvent 的基类引用。 |
 
-**返回值**：事件及客户端写处理成功时返回 `true`；事件无效或客户端写处理失败时返回 `false`。
+**返回值**：事件处理成功时返回 `true`，事件无效或客户端写处理失败时返回 `false`。由 Simulator 负责将待重发的写入加入积压队列。
 
 ### 事件
 

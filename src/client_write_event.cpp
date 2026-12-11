@@ -18,7 +18,8 @@ namespace raftsim::events {
                         NodeId server_id,
                         NodeId client_node,
                         std::uint64_t request_id,
-                        ClientWriteResult result
+                        ClientWriteResult result,
+                        std::string retry_command = {}
                 )
                 {
                         scheduler::SimTime delay{};
@@ -27,7 +28,7 @@ namespace raftsim::events {
                                 return false;
                         }
                         auto response = std::make_unique<ClientWriteResponseEvent>(
-                                context.scheduler->now() + delay, context, server_id, client_node, request_id, std::move(result));
+                                context.scheduler->now() + delay, context, server_id, client_node, request_id, std::move(result), std::move(retry_command));
                         return context.scheduler->schedule(std::move(response));
                 }
         }
@@ -55,8 +56,9 @@ namespace raftsim::events {
                 NodeId server_id,
                 NodeId client_node,
                 std::uint64_t request_id,
-                ClientWriteResult result
-        ) : scheduler::Event{scheduler::EventId::client_write_response, at}, server_id{server_id}, client_node{client_node}, request_id{request_id}, result{std::move(result)}
+                ClientWriteResult result,
+                std::string retry_command
+        ) : scheduler::Event{scheduler::EventId::client_write_response, at}, server_id{server_id}, client_node{client_node}, request_id{request_id}, result{std::move(result)}, retry_command{std::move(retry_command)}
         {
                 scheduler = context.scheduler;
                 nodes = context.nodes;
@@ -106,19 +108,19 @@ namespace raftsim::events {
                 {
                         if (event->redirected_term && target.current_term() <= *event->redirected_term)
                         {
-                                return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::stale_redirect);
+                                return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::stale_redirect, event->command);
                         }
                         if (const auto& hint = target.leader_hint())
                         {
                                 return send_response(*event, event->target_id, event->client_node, event->request_id,
                                         ClientWriteRedirect{*hint, target.current_term(), event->command});
                         }
-                        return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::leader_unknown);
+                        return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::leader_unknown, event->command);
                 }
                 auto& leader = target;
                 if (event->redirected_term && leader.current_term() < *event->redirected_term)
                 {
-                        return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::stale_redirect);
+                        return send_response(*event, event->target_id, event->client_node, event->request_id, ClientWriteFailure::stale_redirect, event->command);
                 }
                 if (leader.next_index().size() != event->nodes->size())
                 {

@@ -83,11 +83,13 @@ public:
                 raftsim::NodeId server_id,
                 raftsim::NodeId client_node,
                 std::uint64_t request_id,
-                ClientWriteResult result
+                ClientWriteResult result,
+                std::string retry_command = {}
         );
 
         const raftsim::NodeId server_id;
         const raftsim::NodeId client_node;
         const std::uint64_t request_id;
         const ClientWriteResult result;
+        const std::string retry_command;
 };
