@@ -218,7 +218,7 @@ namespace raftsim::events {
                                 if (success)
                                 {
                                         matched_index = event->previous_index + static_cast<std::uint64_t>(event->entries.size());
-                                        const auto commit_index = std::min(event->leader_commit, static_cast<std::uint64_t>(follower.log().size()));
+                                        const auto commit_index = std::min(event->leader_commit, matched_index);
                                         if (commit_index > follower.commit_index())
                                         {
                                                 success = follower.set_commit_index(commit_index);

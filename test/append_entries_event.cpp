@@ -222,6 +222,28 @@ namespace {
                 check(leader.commit_index() == 3, "leader commits current-term suffix after majority replication");
         }
 
+        void check_commit_stops_at_matched_prefix()
+        {
+                using namespace raftsim::events;
+                Scheduler scheduler;
+                std::vector<NodeState> nodes(2);
+                const std::string network_name{"uniform"};
+                auto& follower = nodes[1];
+                check(follower.append_log_entry({.term = 1, .command = "common"}) &&
+                        follower.append_log_entry({.term = 2, .command = "conflict"}), "seed follower's conflicting suffix");
+
+                const AppendEntriesRequestEvent heartbeat{SimTime{0}, 3, 0, 1, scheduler, nodes,
+                        network_name, SimTime{10}, SimTime{11}, 7, 1, 1, {}, 2};
+                check(handle_append_entries(heartbeat) && follower.commit_index() == 1 &&
+                        follower.log().size() == 2 && follower.log()[1].command == "conflict",
+                        "heartbeat commits only the confirmed prefix and leaves the conflicting tail uncommitted");
+
+                const AppendEntriesRequestEvent repair{SimTime{0}, 3, 0, 1, scheduler, nodes,
+                        network_name, SimTime{10}, SimTime{11}, 7, 1, 1, {{.term = 3, .command = "replacement"}}, 2};
+                check(handle_append_entries(repair) && follower.commit_index() == 2 &&
+                        follower.log()[1].command == "replacement", "later replication replaces and commits the second entry");
+        }
+
         void check_prefix_conflict_rejection()
         {
                 Scheduler scheduler;
@@ -249,6 +271,7 @@ int main()
                 check_heartbeat_sends_one_request_per_follower();
                 check_append_entries_replication();
                 check_conflict_backtracking_repairs_uncommitted_suffix();
+                check_commit_stops_at_matched_prefix();
                 check_prefix_conflict_rejection();
                 return 0;
         }
