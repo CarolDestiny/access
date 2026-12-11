@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | **发送** | [`send_workload_write`](#send_workload_write) | 按指定虚拟时间安排一次 workload 写入 |
 | **处理** | [`handle_workload_write`](#handle_workload_write) | 解析目标并投递客户端写请求 |
+| **类型** | [`WorkloadTarget`](#workloadtarget) | 选择请求目标的策略 |
 | **事件** | [`WorkloadWriteEvent`](#workloadwriteevent) | 携带 workload 写请求数据 |
 
 ## 调用约定

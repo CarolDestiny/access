@@ -151,31 +151,40 @@ void raftsim::SimulatorTestAccess::check_retry_responses(Simulator& simulator)
         const auto max = simulator.election_timeout_max_;
         const auto seed = simulator.seed_;
         scheduler = scheduler::Scheduler{};
+        const auto dispatch = [&simulator](const scheduler::Event& event)
+        {
+                bool stop = true;
+                return simulator.dispatch(event, stop) && !stop;
+        };
+        const scheduler::Event malformed_stop{EventId::stop, scheduler.now()};
+        bool stop = true;
+        check(!simulator.dispatch(malformed_stop, stop) && !stop, "malformed stop reports failure without requesting termination");
+        check(!nodes[0].pop_pending_client_write(), "popping an empty pending queue reports failure");
+
         const ClientWriteEvent write{scheduler.now(), 0, 8, "first", scheduler, nodes, network, min, max, seed};
-        check(simulator.dispatch(write) == Simulator::DispatchResult::continue_loop, "dispatch a write with no known Leader");
+        check(dispatch(write), "dispatch a write with no known Leader");
         scheduler::EventPtr event;
         check(scheduler.pop_next(event) && event->id == EventId::client_write_response &&
-                simulator.dispatch(*event) == Simulator::DispatchResult::continue_loop, "dispatch the retryable response");
+                dispatch(*event), "dispatch the retryable response");
 
         nodes[0].set_current_term(2);
         nodes[0].set_role(NodeRole::leader);
         const ClientWriteResponseEvent stale{scheduler.now(), write, 1, 0, 9, ClientWriteFailure::stale_redirect, "second"};
         const ClientWriteResponseEvent lost{scheduler.now(), write, 1, 0, 10, ClientWriteFailure::leadership_lost};
-        check(simulator.dispatch(stale) == Simulator::DispatchResult::continue_loop &&
-                simulator.dispatch(lost) == Simulator::DispatchResult::continue_loop, "receive stale redirect and leadership loss responses");
+        check(dispatch(stale) && dispatch(lost), "receive stale redirect and leadership loss responses");
         const WorkloadWriteEvent next{scheduler.now(), 11, "third", WorkloadTarget::current_leader, scheduler, nodes, network, min, max, seed};
-        check(simulator.dispatch(next) == Simulator::DispatchResult::continue_loop && nodes[0].log().empty(), "fresh workload joins the tail while the queue is nonempty");
+        check(dispatch(next) && nodes[0].log().empty(), "fresh workload joins the tail while the queue is nonempty");
 
         const HeartbeatTimeoutEvent old_heartbeat{scheduler.now(), 0, 1, simulator.workload_interval_, scheduler, nodes, network, min, max, seed};
-        check(simulator.dispatch(old_heartbeat) == Simulator::DispatchResult::continue_loop && !scheduler.pop_next(event), "stale heartbeat does not release the queue");
+        check(dispatch(old_heartbeat) && !scheduler.pop_next(event), "stale heartbeat does not release the queue");
         const HeartbeatTimeoutEvent heartbeat{scheduler.now(), 0, 2, simulator.workload_interval_, scheduler, nodes, network, min, max, seed};
-        check(simulator.dispatch(heartbeat) == Simulator::DispatchResult::continue_loop, "colocated Leader heartbeat releases the queue");
+        check(dispatch(heartbeat), "colocated Leader heartbeat releases the queue");
         for (const auto request_id : {8, 9, 11})
         {
                 check(scheduler.pop_next(event) && event->id == EventId::client_write, "pop rescheduled client write");
                 const auto& retry = static_cast<const ClientWriteEvent&>(*event);
                 check(retry.request_id == static_cast<std::uint64_t>(request_id) && retry.target_id == 0, "retries keep request identity and FIFO order");
-                check(simulator.dispatch(retry) == Simulator::DispatchResult::continue_loop, "deliver rescheduled client write");
+                check(dispatch(retry), "deliver rescheduled client write");
         }
         check(nodes[0].log().size() == 3 && nodes[0].log()[0].command == "first" &&
                 nodes[0].log()[1].command == "second" && nodes[0].log()[2].command == "third", "the FIFO preserves commands and omits leadership_lost");

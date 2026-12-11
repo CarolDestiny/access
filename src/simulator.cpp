@@ -86,14 +86,14 @@ namespace raftsim {
                 scheduler::EventPtr event;
                 while (scheduler_.pop_next(event))
                 {
-                        switch (dispatch(*event))
+                        bool stop{};
+                        if (!dispatch(*event, stop))
                         {
-                                case DispatchResult::continue_loop:
-                                        break;
-                                case DispatchResult::stop_loop:
-                                        return true;
-                                case DispatchResult::failure:
-                                        return false;
+                                return false;
+                        }
+                        if (stop)
+                        {
+                                return true;
                         }
                 }
 
@@ -101,33 +101,35 @@ namespace raftsim {
                 return false;
         }
 
-        Simulator::DispatchResult Simulator::dispatch(const scheduler::Event& event)
+        bool Simulator::dispatch(const scheduler::Event& event, bool& stop_out)
         {
+                stop_out = false;
                 switch (event.id)
                 {
                         case scheduler::EventId::stop:
-                                return handle_stop(event);
+                                stop_out = handle_stop(event);
+                                return stop_out;
                         case scheduler::EventId::election_timeout:
-                                return events::handle_election_timeout(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return events::handle_election_timeout(event);
                         case scheduler::EventId::request_vote_request:
                         case scheduler::EventId::request_vote_response:
-                                return events::handle_request_vote(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return events::handle_request_vote(event);
                         case scheduler::EventId::append_entries_request:
-                                return handle_append_entries_request(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return handle_append_entries_request(event);
                         case scheduler::EventId::append_entries_response:
-                                return events::handle_append_entries(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return events::handle_append_entries(event);
                         case scheduler::EventId::heartbeat_timeout:
-                                return handle_heartbeat_timeout(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return handle_heartbeat_timeout(event);
                         case scheduler::EventId::client_write:
-                                return events::handle_client_write(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return events::handle_client_write(event);
                         case scheduler::EventId::client_write_response:
-                                return handle_client_write_response(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return handle_client_write_response(event);
                         case scheduler::EventId::workload_write:
-                                return handle_workload_write(event) ? DispatchResult::continue_loop : DispatchResult::failure;
+                                return handle_workload_write(event);
                 }
 
                 std::cerr << "Unknown event id\n";
-                return DispatchResult::failure;
+                return false;
         }
 
         bool Simulator::handle_append_entries_request(const scheduler::Event& event)
@@ -223,12 +225,8 @@ namespace raftsim {
                 return true;
         }
 
-        Simulator::DispatchResult Simulator::handle_stop(const scheduler::Event& event)
+        bool Simulator::handle_stop(const scheduler::Event& event) const noexcept
         {
-                if (event.id != scheduler::EventId::stop || dynamic_cast<const StopEvent*>(&event) == nullptr)
-                {
-                        return DispatchResult::failure;
-                }
-                return DispatchResult::stop_loop;
+                return event.id == scheduler::EventId::stop && dynamic_cast<const StopEvent*>(&event) != nullptr;
         }
 }

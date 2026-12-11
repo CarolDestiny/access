@@ -24,22 +24,8 @@ enum class raftsim::NodeRole : std::uint8_t
 
 class raftsim::NodeState {
 public:
-        struct LogEntry {
-                std::uint64_t term{};
-                std::string command;
-        };
-
-        struct PendingClientWrite {
-                std::uint64_t log_index;
-                std::uint64_t request_id;
-                NodeId client_node;
-        };
-
-        [[nodiscard]] const std::optional<NodeId>& leader_hint() const noexcept;
-        void set_leader_hint(NodeId leader) noexcept;
-        [[nodiscard]] const std::deque<PendingClientWrite>& pending_client_writes() const noexcept;
-        void record_client_write(PendingClientWrite write);
-        void pop_pending_client_write() noexcept;
+        struct LogEntry;
+        struct PendingClientWrite;
 
         [[nodiscard]] NodeRole role() const noexcept;
         [[nodiscard]] std::uint64_t current_term() const noexcept;
@@ -69,6 +55,23 @@ public:
         void initialize_replication_progress(std::size_t node_count);
         [[nodiscard]] bool set_next_index(NodeId node, std::uint64_t index) noexcept;
         [[nodiscard]] bool set_match_index(NodeId node, std::uint64_t index) noexcept;
+
+        [[nodiscard]] const std::optional<NodeId>& leader_hint() const noexcept;
+        void set_leader_hint(NodeId leader) noexcept;
+        [[nodiscard]] const std::deque<PendingClientWrite>& pending_client_writes() const noexcept;
+        void record_client_write(PendingClientWrite write);
+        [[nodiscard]] bool pop_pending_client_write() noexcept;
+
+        struct LogEntry {
+                std::uint64_t term{};
+                std::string command;
+        };
+
+        struct PendingClientWrite {
+                std::uint64_t log_index;
+                std::uint64_t request_id;
+                NodeId client_node;
+        };
 
 private:
         NodeRole role_{NodeRole::follower};

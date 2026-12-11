@@ -196,7 +196,10 @@ namespace raftsim::events {
                         {
                                 return false;
                         }
-                        server.pop_pending_client_write();
+                        if (!server.pop_pending_client_write())
+                        {
+                                return false;
+                        }
                 }
                 return true;
         }

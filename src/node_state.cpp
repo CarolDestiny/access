@@ -73,9 +73,14 @@ namespace raftsim {
                 pending_client_writes_.push_back(write);
         }
 
-        void NodeState::pop_pending_client_write() noexcept
+        bool NodeState::pop_pending_client_write() noexcept
         {
+                if (pending_client_writes_.empty())
+                {
+                        return false;
+                }
                 pending_client_writes_.pop_front();
+                return true;
         }
 
         void NodeState::set_role(NodeRole role) noexcept

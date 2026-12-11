@@ -7,7 +7,6 @@
 | 分类 | 接口 | 功能 |
 | --- | --- | --- |
 | **事件** | [`Event`](#event) | 可调度事件的基类 |
-|  | [`Event` 构造函数](#event-构造函数) | 设置事件的虚拟发生时间 |
 | **调度器** | [`schedule`](#schedule) | 将事件加入队列 |
 |  | [`pop_next`](#pop_next) | 取出下一个事件 |
 |  | [`now`](#now) | 查询当前虚拟时间 |
@@ -29,17 +28,20 @@
 
 ```cpp
 struct Event {
-        explicit Event(
+        Event(
+                EventId event_id,
                 SimTime event_at
         ) noexcept;
         virtual ~Event() = default;
 
+        const EventId id;
         const SimTime at;
 };
 ```
 
 | 参数 | 说明 |
 | --- | --- |
+| `event_id` | 供模拟器分发的事件编号。 |
 | `event_at` | 事件计划发生的虚拟时刻。 |
 
 [返回索引](#接口索引)

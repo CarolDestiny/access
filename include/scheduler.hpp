@@ -12,23 +12,25 @@ namespace raftsim {
 
 namespace raftsim::scheduler {
         using SimTime = std::chrono::milliseconds;
-        enum class EventId : std::uint32_t
-        {
-                stop = 0,
-                election_timeout = 1,
-                request_vote_request = 2,
-                request_vote_response = 3,
-                append_entries_request = 4,
-                append_entries_response = 5,
-                heartbeat_timeout = 6,
-                client_write = 7,
-                workload_write = 8,
-                client_write_response = 9
-        };
+        enum class EventId : std::uint32_t;
         struct Event;
         using EventPtr = std::unique_ptr<Event>;
         class Scheduler;
 }
+
+enum class raftsim::scheduler::EventId : std::uint32_t
+{
+        stop = 0,
+        election_timeout = 1,
+        request_vote_request = 2,
+        request_vote_response = 3,
+        append_entries_request = 4,
+        append_entries_response = 5,
+        heartbeat_timeout = 6,
+        client_write = 7,
+        workload_write = 8,
+        client_write_response = 9
+};
 
 struct raftsim::scheduler::Event {
         Event(raftsim::scheduler::EventId event_id, raftsim::scheduler::SimTime event_at) noexcept : id{event_id}, at{event_at}
@@ -73,6 +75,9 @@ public:
         [[nodiscard]] SimTime now() const noexcept;
 
 private:
+        struct QueuedEvent;
+        struct LaterEvent;
+
         struct QueuedEvent {
                 EventPtr event;
                 std::uint64_t sequence{};

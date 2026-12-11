@@ -1,34 +1,53 @@
 # 客户端写事件 API
 
-头文件 [client_write_event.hpp](../include/client_write_event.hpp) · 实现 [client_write_event.cpp](../src/client_write_event.cpp) · 命名空间 `raftsim::events`
+头文件：[client_write_event.hpp](../include/client_write_event.hpp) · 命名空间：`raftsim::events`
 
 ## 接口索引
 
 | 分类 | 接口 | 功能 |
 | --- | --- | --- |
-| 发送 | [`send_client_write`](#send_client_write) | 向指定节点安排写请求 |
-| 处理 | [`handle_client_write`](#handle_client_write) | 处理服务端收到的请求 |
-| 处理 | [`handle_client_write_response`](#handle_client_write_response) | 处理客户端收到的响应 |
-| 处理 | [`respond_to_pending_client_writes`](#respond_to_pending_client_writes) | 发送已提交请求或 Leader 退位时的响应 |
-| 事件 | [`ClientWriteEvent`](#clientwriteevent) | 携带请求目标和命令 |
-| 事件 | [`ClientWriteResponseEvent`](#clientwriteresponseevent) | 携带写请求的处理结果 |
+| **发送** | [`send_client_write`](#send_client_write) | 向指定节点调度写请求 |
+| **处理** | [`handle_client_write`](#handle_client_write) | 处理服务端收到的写请求 |
+|  | [`handle_client_write_response`](#handle_client_write_response) | 处理客户端收到的响应 |
+|  | [`respond_to_pending_client_writes`](#respond_to_pending_client_writes) | 调度待发送的写响应 |
+| **事件** | [`ClientWriteEvent`](#clientwriteevent) | 携带请求目标和命令 |
+|  | [`ClientWriteResponseEvent`](#clientwriteresponseevent) | 携带写请求结果 |
+| **类型** | [`ClientWriteResult`](#clientwriteresult) | 区分成功、重定向和失败 |
 
 ## 调用约定
 
-- 客户端默认挂靠节点 `0`。同节点传输耗时 `0 ms`，跨节点请求和响应分别使用拓扑矩阵中对应方向的延迟。
-- 客户端写入成功表示对应日志已经提交。`request_id` 用于关联请求与响应，重定向时保持不变。
-- 模拟客户端将携带原命令的 `leader_unknown` 和 `stale_redirect` 响应加入积压队列，等待有效心跳后重发。收到 `leadership_lost` 时结束本次请求，原 Leader 无法确认提交结果，该日志仍可能由后续 Leader 提交。
+- 客户端默认挂靠节点 `0`。同节点通信延迟为 `0 ms`，跨节点通信按拓扑中的方向取值。
+- 重发时保留 `request_id` 和命令；成功响应表示日志已提交。
+- 调度器、节点集合和网络名称必须比引用它们的事件存活更久。
 
-## 发送
+## 接口详情
 
-### `send_client_write`
+### 发送
 
-将写入安排到目标节点。返回值表示是否成功调度。
+#### `send_client_write`
+
+向指定节点安排一次客户端写入。
+
+```cpp
+[[nodiscard]] bool send_client_write(
+        scheduler::Scheduler& scheduler,
+        std::vector<NodeState>& nodes,
+        const std::string& network_name,
+        std::chrono::milliseconds election_timeout_min,
+        std::chrono::milliseconds election_timeout_max,
+        std::uint64_t seed,
+        NodeId target_id,
+        std::uint64_t request_id,
+        std::string command,
+        NodeId client_node = default_client_node,
+        std::optional<std::uint64_t> redirected_term = std::nullopt
+);
+```
 
 | 参数 | 说明 |
 | --- | --- |
 | `scheduler` | 接收事件的调度器。 |
-| `nodes` | 模拟的节点状态集合。 |
+| `nodes` | 模拟中的节点状态集合。 |
 | `network_name` | 当前场景的网络名称。 |
 | `election_timeout_min` | 选举超时下限。 |
 | `election_timeout_max` | 选举超时上限。 |
@@ -36,66 +55,137 @@
 | `target_id` | 请求目标节点编号。 |
 | `request_id` | 客户端请求编号。 |
 | `command` | 写入命令，不能为空。 |
-| `client_node` | 客户端挂靠节点编号，默认为 `0`。 |
-| `redirected_term` | 重定向提示所属任期，首次投递时为空。 |
+| `client_node` | 客户端挂靠节点编号。 |
+| `redirected_term` | Leader 提示对应的任期；首次投递时为空。 |
 
-## 处理
+**返回值**：事件调度成功时返回 `true`；参数无效或调度失败时返回 `false`。
 
-### `handle_client_write`
+### 处理
 
-Leader 追加日志并发起复制。其他节点依据当前任期获知的 Leader 地址，返回重定向或失败响应。返回值表示事件处理是否成功。
+#### `handle_client_write`
+
+处理服务端收到的写请求。非 Leader 可以返回重定向或失败响应。
+
+```cpp
+[[nodiscard]] bool handle_client_write(
+        const scheduler::Event& event
+);
+```
 
 | 参数 | 说明 |
 | --- | --- |
 | `event` | 客户端写请求的基类引用。 |
 
-### `handle_client_write_response`
+**返回值**：事件处理成功时返回 `true`，不表示写入已提交；事件无效或处理失败时返回 `false`。
 
-收到重定向时，保留同一请求编号和命令并重新投递。Simulator 根据失败原因决定是否将请求加入积压队列。返回值表示事件处理是否成功。
+#### `handle_client_write_response`
+
+处理响应；收到重定向时重新投递同一请求。是否积压失败请求由 Simulator 决定。
+
+```cpp
+[[nodiscard]] bool handle_client_write_response(
+        const scheduler::Event& event
+);
+```
 
 | 参数 | 说明 |
 | --- | --- |
 | `event` | 客户端写响应的基类引用。 |
 
-### `respond_to_pending_client_writes`
+**返回值**：响应处理成功时返回 `true`；响应无效或无法重新调度时返回 `false`。
 
-给已提交的请求发送成功响应。节点退位时，为其无法确认已提交的请求发送 `leadership_lost`。返回值表示响应是否成功调度。
+#### `respond_to_pending_client_writes`
+
+为已提交写入安排成功响应；节点退位时，为无法确认提交结果的写入安排 `leadership_lost` 响应。
+
+```cpp
+[[nodiscard]] bool respond_to_pending_client_writes(
+        const scheduler::Event& event,
+        NodeId server_id
+);
+```
 
 | 参数 | 说明 |
 | --- | --- |
 | `event` | 提供调度器和场景上下文的事件。 |
-| `server_id` | 发送响应的服务端节点。 |
+| `server_id` | 发送响应的节点编号。 |
 
-## 事件
+**返回值**：无响应需要发送或所需响应均已调度时返回 `true`；上下文无效或调度失败时返回 `false`。
 
-### `ClientWriteEvent`
+### 事件
 
-| 字段 | 说明 |
+#### `ClientWriteEvent`
+
+表示一次客户端写请求。
+
+```cpp
+ClientWriteEvent(
+        scheduler::SimTime at,
+        NodeId target_id,
+        std::uint64_t request_id,
+        std::string command,
+        scheduler::Scheduler& scheduler,
+        std::vector<NodeState>& nodes,
+        const std::string& network_name,
+        std::chrono::milliseconds election_timeout_min,
+        std::chrono::milliseconds election_timeout_max,
+        std::uint64_t seed,
+        NodeId client_node = default_client_node,
+        std::optional<std::uint64_t> redirected_term = std::nullopt
+);
+```
+
+| 参数 | 说明 |
 | --- | --- |
-| `target_id` | 本次投递的节点编号。 |
+| `at` | 请求的虚拟投递时刻。 |
+| `target_id` | 本次投递的目标节点。 |
 | `request_id` | 客户端请求编号。 |
 | `command` | 写入命令。 |
-| `client_node` | 客户端挂靠节点编号。 |
-| `redirected_term` | 重定向提示所属任期。 |
+| `scheduler` | 事件处理期间使用的调度器。 |
+| `nodes` | 事件处理期间使用的节点状态集合。 |
+| `network_name` | 当前场景的网络名称。 |
+| `election_timeout_min` | 选举超时下限。 |
+| `election_timeout_max` | 选举超时上限。 |
+| `seed` | 模拟使用的随机种子。 |
+| `client_node` | 客户端挂靠节点。 |
+| `redirected_term` | Leader 提示对应的任期。 |
 
-### `ClientWriteResponseEvent`
+#### `ClientWriteResponseEvent`
 
-| 字段 | 说明 |
+表示一次客户端写请求的响应。
+
+```cpp
+ClientWriteResponseEvent(
+        scheduler::SimTime at,
+        const scheduler::Event& context,
+        NodeId server_id,
+        NodeId client_node,
+        std::uint64_t request_id,
+        ClientWriteResult result,
+        std::string retry_command = {}
+);
+```
+
+| 参数 | 说明 |
 | --- | --- |
-| `server_id` | 回复来自哪个节点。 |
+| `at` | 响应的虚拟投递时刻。 |
+| `context` | 提供调度器、节点集合和网络上下文的事件。 |
+| `server_id` | 发送响应的节点。 |
 | `client_node` | 接收响应的客户端挂靠节点。 |
 | `request_id` | 对应的请求编号。 |
-| `result` | 成功、重定向或失败结果。 |
+| `result` | 写请求的处理结果。 |
 | `retry_command` | 可重试失败携带的原始命令。 |
+
+### 类型
+
+#### `ClientWriteResult`
 
 | 结果 | 说明 |
 | --- | --- |
 | `ClientWriteSuccess` | 日志已经提交。 |
-| `ClientWriteRedirect` | 包含 Leader 地址、任期和待重发命令。 |
-| `ClientWriteFailure::leader_unknown` | 目标节点尚不知道当前 Leader。 |
-| `ClientWriteFailure::stale_redirect` | 目标节点的状态已无法满足重定向提示。 |
-| `ClientWriteFailure::leadership_lost` | 原 Leader 退位，无法确认提交结果。 |
-
-事件基类保存调度器、节点集合和网络名称的指针，这些对象必须比排队中的事件存活更久。
+| `ClientWriteRedirect` | 提供 Leader 地址、任期和待重发的命令。 |
+| `ClientWriteFailure::leader_unknown` | 目标节点不知道当前 Leader，可积压重试。 |
+| `ClientWriteFailure::stale_redirect` | Leader 提示已不适用，可积压重试。 |
+| `ClientWriteFailure::leadership_lost` | 原 Leader 无法确认提交结果，不自动重发。 |
 
 [返回索引](#接口索引)

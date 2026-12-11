@@ -14,6 +14,7 @@
 | **复制进度** | [`initialize_replication_progress`](#initialize_replication_progress) | 初始化 Leader 的副本进度 |
 |  | [`set_next_index`](#set_next_index) | 更新单节点的下次发送位置 |
 |  | [`set_match_index`](#set_match_index) | 更新单节点的已确认位置 |
+| **客户端写入** | [`pop_pending_client_write`](#pop_pending_client_write) | 移除最早等待应答的写入 |
 
 ## 调用约定
 
@@ -90,15 +91,47 @@ void initialize_replication_progress(std::size_t node_count);
 更新指定节点下次发送的日志索引。有效范围为 `1` 到 `log.size() + 1`。
 
 ```cpp
-[[nodiscard]] bool set_next_index(NodeId node, std::uint64_t index) noexcept;
+[[nodiscard]] bool set_next_index(
+        NodeId node,
+        std::uint64_t index
+) noexcept;
 ```
+
+| 参数 | 说明 |
+| --- | --- |
+| `node` | 副本节点编号。 |
+| `index` | 下次发送的日志索引。 |
+
+**返回值**：更新成功时返回 `true`；节点编号或索引无效时返回 `false`。
 
 #### `set_match_index`
 
 更新指定节点已确认保存的最高日志索引。该值只能前进且不能超过本地日志长度。
 
 ```cpp
-[[nodiscard]] bool set_match_index(NodeId node, std::uint64_t index) noexcept;
+[[nodiscard]] bool set_match_index(
+        NodeId node,
+        std::uint64_t index
+) noexcept;
 ```
+
+| 参数 | 说明 |
+| --- | --- |
+| `node` | 副本节点编号。 |
+| `index` | 已确认保存的日志索引。 |
+
+**返回值**：更新成功时返回 `true`；节点编号或索引无效时返回 `false`。
+
+### 客户端写入
+
+#### `pop_pending_client_write`
+
+移除最早等待应答的写入。
+
+```cpp
+[[nodiscard]] bool pop_pending_client_write() noexcept;
+```
+
+**返回值**：成功移除时返回 `true`；队列为空时返回 `false`，不改变节点状态。
 
 [返回索引](#接口索引)

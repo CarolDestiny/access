@@ -12,26 +12,15 @@
 #include <vector>
 
 namespace raftsim::events {
-        inline constexpr NodeId default_client_node = 0;
-
-        struct ClientWriteSuccess {};
-
-        struct ClientWriteRedirect {
-                NodeId leader_id;
-                std::uint64_t term;
-                std::string command;
-        };
-
-        enum class ClientWriteFailure : std::uint8_t {
-                leader_unknown,
-                stale_redirect,
-                leadership_lost
-        };
-
+        struct ClientWriteSuccess;
+        struct ClientWriteRedirect;
+        enum class ClientWriteFailure : std::uint8_t;
         using ClientWriteResult = std::variant<ClientWriteSuccess, ClientWriteRedirect, ClientWriteFailure>;
 
         class ClientWriteEvent;
         class ClientWriteResponseEvent;
+
+        inline constexpr NodeId default_client_node = 0;
 
         [[nodiscard]] bool send_client_write(
                 scheduler::Scheduler& scheduler,
@@ -50,6 +39,21 @@ namespace raftsim::events {
         [[nodiscard]] bool handle_client_write_response(const scheduler::Event& event);
         [[nodiscard]] bool respond_to_pending_client_writes(const scheduler::Event& event, NodeId server_id);
 }
+
+struct raftsim::events::ClientWriteSuccess {};
+
+struct raftsim::events::ClientWriteRedirect {
+        NodeId leader_id;
+        std::uint64_t term;
+        std::string command;
+};
+
+enum class raftsim::events::ClientWriteFailure : std::uint8_t
+{
+        leader_unknown,
+        stale_redirect,
+        leadership_lost
+};
 
 class raftsim::events::ClientWriteEvent final : public raftsim::scheduler::Event {
 public:

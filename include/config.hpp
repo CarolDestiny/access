@@ -10,9 +10,9 @@
 #include <string_view>
 
 namespace raftsim::config {
-        struct Set {
-                std::string path;
-        };
+        struct Set;
+        enum class FaultType;
+
         [[nodiscard]] bool get_node_count(int& out) noexcept;
         [[nodiscard]] bool get_seed(std::uint64_t& out) noexcept;
         [[nodiscard]] bool get_election_timeout_range(
@@ -37,13 +37,6 @@ namespace raftsim::config {
         [[nodiscard]] bool get_workload_interval(std::string_view scenario, std::chrono::milliseconds& out) noexcept;
         [[nodiscard]] bool get_max_time(std::string_view scenario, std::chrono::milliseconds& out) noexcept;
 
-        enum class FaultType
-        {
-                crash_node,
-                crash_leader,
-                partition
-        };
-
         // Fault indices follow JSON array order. Inapplicable fields leave the outputs unchanged.
         [[nodiscard]] bool get_fault_count(std::string_view scenario, std::size_t& out) noexcept;
         [[nodiscard]] bool get_fault_type(std::string_view scenario, std::size_t index, FaultType& out) noexcept;
@@ -57,3 +50,14 @@ namespace raftsim::config {
         [[nodiscard]] bool onload(Set set) noexcept;
         [[nodiscard]] bool unload() noexcept;
 }
+
+struct raftsim::config::Set {
+        std::string path;
+};
+
+enum class raftsim::config::FaultType
+{
+        crash_node,
+        crash_leader,
+        partition
+};

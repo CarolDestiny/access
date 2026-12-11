@@ -10,14 +10,18 @@
 #include <vector>
 
 namespace raftsim::events {
-        enum class WorkloadTarget
-        {
-                current_leader,
-                random_follower,
-                random_node
-        };
-
+        enum class WorkloadTarget;
         class WorkloadWriteEvent;
+}
+
+enum class raftsim::events::WorkloadTarget
+{
+        current_leader,
+        random_follower,
+        random_node
+};
+
+namespace raftsim::events {
 
         [[nodiscard]] bool send_workload_write(
                 scheduler::Scheduler& scheduler,

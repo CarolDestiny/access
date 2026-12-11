@@ -18,7 +18,7 @@
 - 初始化时，Simulator 调用 [`send_election_timeout`](election_timeout_event.md#send_election_timeout) 为每个节点安排选举超时。
 - Simulator 根据集中定义的 `EventId` 分发事件；协议处理由 [选举超时事件](election_timeout_event.md)、[RequestVote 事件](request_vote_event.md)和 [AppendEntries 事件](append_entries_event.md)模块完成。
 - 选举超时使节点转为 Candidate、任期递增并投票给自身；generation 用于忽略过期超时。Candidate 通过 RequestVote 请求事件向其他节点请求投票；响应按网络基础延迟投递。节点每个任期最多投一票，Candidate 收到多数票后转为 Leader。
-- Leader 当选后立即启动心跳定时事件；每次到期时，Simulator 通过事件模块为每个 Follower 分别安排一个 AppendEntries 请求，并按配置间隔安排下一次心跳。AppendEntries 当前不包含日志条目；Follower 接受后更新任期、保持 Follower 角色并重置选举超时。日志复制尚未实现。
+- Leader 当选后启动心跳；AppendEntries 可携带待复制的日志。参见 [AppendEntries 事件 API](append_entries_event.md)。
 - Simulator 初始化时依据 workload 的 `writes` 和 `interval_ms` 预先安排 [WorkloadWriteEvent](workload_write_event.md)。客户端挂靠节点 `0`，本地写请求立即处理，跨节点请求和响应按网络拓扑调度。收到重定向时，客户端按提示重发请求。
 - `current_leader` 找不到 Leader 或已有积压时，以及客户端收到 `leader_unknown` 或 `stale_redirect` 时，请求进入客户端 FIFO 队列。挂靠节点收到当前 Leader 的 AppendEntries，或挂靠节点作为 Leader 触发心跳定时事件时，队首请求依次重新投递。请求成功调度后出队，每次初始化清空队列。
 - 已提交日志推进到 `last_applied` 的状态机应用尚未实现。
