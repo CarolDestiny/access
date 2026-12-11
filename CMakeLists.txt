@@ -32,6 +32,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+        add_test(NAME cli COMMAND "${CMAKE_COMMAND}"
+                "-DRAFTSIM=$<TARGET_FILE:raftsim>"
+                "-DSCENARIOS=${CMAKE_CURRENT_SOURCE_DIR}/scenarios.json"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/test/cli.cmake")
+
         add_executable(
                 raftsim_network_delay_test
                 test/network_delay.cpp

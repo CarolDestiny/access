@@ -1,63 +1,160 @@
 #include "config.hpp"
-#include "raft_validator.hpp"
 #include "simulator.hpp"
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 
 namespace {
         using Json = nlohmann::json;
+        constexpr std::array<std::string_view, 3> baseline_names{
+                "normal_writes", "leader_crash", "network_partition"
+        };
 
-        bool add_baseline_result(std::string_view name, const raftsim::SimulationResult& result, Json& baseline)
+        struct ScenarioRun {
+                std::string_view name;
+                std::uint64_t expected_writes{};
+                raftsim::SimulationResult result;
+        };
+
+        // The simulation's existing event trace is only needed when execution fails.
+        class EventTrace {
+        public:
+                EventTrace() : previous_{std::cerr.rdbuf(buffer_.rdbuf())} {}
+                EventTrace(const EventTrace&) = delete;
+                EventTrace& operator=(const EventTrace&) = delete;
+                ~EventTrace() { std::cerr.rdbuf(previous_); }
+
+                [[nodiscard]] std::string text() const { return buffer_.str(); }
+
+        private:
+                std::ostringstream buffer_;
+                std::streambuf* previous_;
+        };
+
+        void print_help()
         {
-                if (name != "normal_writes" && name != "leader_crash" && name != "network_partition")
-                {
-                        return true;
-                }
-                const auto& validation = result.validation;
-                Json entry = {
-                        {"committed_entries", validation.committed_entries},
-                        {"invariants_passed", validation.election_safety_passed &&
-                                validation.committed_log_consistency_passed && validation.majority_replication_passed}
-                };
-                if (name == "leader_crash")
-                {
-                        if (!result.reelection_time)
-                        {
-                                std::cerr << "leader_crash: no measured reelection time\n";
-                                return false;
-                        }
-                        entry["reelection_time_ms"] = result.reelection_time->count();
-                }
-                else if (name == "network_partition")
-                {
-                        entry["logs_consistent_after_heal"] = result.logs_consistent_after_heal;
-                }
-                baseline[std::string{name}] = entry;
-                return true;
+                std::cout << "Usage: raftsim [-c <path>] [--scenario <name>]\n"
+                             "       raftsim -h | --help\n\n"
+                             "Without --scenario, run normal_writes, leader_crash, and\n"
+                             "network_partition. The configuration must contain all three.\n"
+                             "Print a summary and write result.json in the current directory,\n"
+                             "replacing any existing file.\n\n"
+                             "Options:\n"
+                             "  -c, --config <path>  Read this configuration (default: ./scenarios.json).\n"
+                             "  --scenario <name>    Run only this scenario; do not write result.json.\n"
+                             "  -h, --help           Show this help without running the simulation.\n\n"
+                             "Exit status: 0 if all selected checks pass; 1 on failed checks or errors.\n"
+                             "A completed baseline still writes its results when checks fail.\n"
+                             "An unobserved reelection is reported as null, not a measured time.\n";
         }
 
-        bool write_result(const Json& baseline)
+        [[nodiscard]] bool invariants_passed(const raftsim::RaftValidationResult& validation)
         {
-                for (const auto* name : {"normal_writes", "leader_crash", "network_partition"})
+                return validation.election_safety_passed && validation.committed_log_consistency_passed &&
+                        validation.majority_replication_passed;
+        }
+
+        [[nodiscard]] bool passed(const ScenarioRun& run)
+        {
+                return invariants_passed(run.result.validation) && run.result.validation.expected_writes_passed &&
+                        (run.name != "leader_crash" || run.result.reelection_time.has_value()) &&
+                        (run.name != "network_partition" || run.result.logs_consistent_after_heal);
+        }
+
+        [[nodiscard]] bool run_scenario(ScenarioRun& run)
+        {
+                raftsim::Simulator simulator;
+                if (!simulator.init(run.name))
                 {
-                        if (!baseline.contains(name))
-                        {
-                                std::cerr << "Missing required baseline scenario: " << name << '\n';
-                                return false;
-                        }
+                        std::cerr << "Failed to initialize scenario: " << run.name << '\n';
+                        return false;
                 }
+                std::string trace;
+                {
+                        const EventTrace capture;
+                        if (simulator.exec(run.result))
+                        {
+                                return true;
+                        }
+                        trace = capture.text();
+                }
+                std::cerr << "Simulation failed: " << run.name << '\n' << trace;
+                return false;
+        }
+
+        void print_summary(const ScenarioRun& run)
+        {
+                const auto& result = run.result;
+                const auto& validation = result.validation;
+                std::cout << "  " << run.name << ": " << (passed(run) ? "PASS" : "FAIL") << "  "
+                          << validation.committed_entries << '/' << run.expected_writes << " committed";
+                if (result.reelection_time)
+                {
+                        std::cout << "; reelection " << result.reelection_time->count() << " ms";
+                }
+                else if (run.name == "leader_crash")
+                {
+                        std::cout << "; reelection not observed";
+                }
+                if (run.name == "network_partition")
+                {
+                        std::cout << (result.logs_consistent_after_heal ? "; committed logs consistent after heal" :
+                                "; recovery consistency check failed");
+                }
+                std::cout << '\n';
+                if (!validation.election_safety_passed)
+                {
+                        std::cout << "    Failed: election safety\n";
+                }
+                if (!validation.committed_log_consistency_passed)
+                {
+                        std::cout << "    Failed: committed log consistency\n";
+                }
+                if (!validation.majority_replication_passed)
+                {
+                        std::cout << "    Failed: majority replication\n";
+                }
+                if (!validation.expected_writes_passed)
+                {
+                        std::cout << "    Failed: committed writes do not match the workload\n";
+                }
+        }
+
+        [[nodiscard]] bool write_result(const std::array<ScenarioRun, baseline_names.size()>& runs)
+        {
+                auto baseline = Json::object();
+                for (const auto& run : runs)
+                {
+                        const auto& result = run.result;
+                        Json entry = {
+                                {"committed_entries", result.validation.committed_entries},
+                                {"invariants_passed", invariants_passed(result.validation)}
+                        };
+                        if (run.name == "leader_crash")
+                        {
+                                entry["reelection_time_ms"] = result.reelection_time ? Json(result.reelection_time->count()) : Json(nullptr);
+                        }
+                        else if (run.name == "network_partition")
+                        {
+                                entry["logs_consistent_after_heal"] = result.logs_consistent_after_heal;
+                        }
+                        baseline[std::string{run.name}] = entry;
+                }
+
                 int nodes{};
                 std::uint64_t seed{};
                 std::chrono::milliseconds min{}, max{};
                 if (!raftsim::config::get_node_count(nodes) || !raftsim::config::get_seed(seed) ||
                         !raftsim::config::get_election_timeout_range(min, max))
                 {
+                        std::cerr << "Failed to read cluster settings for result.json\n";
                         return false;
                 }
                 const Json result = {
@@ -82,111 +179,105 @@ namespace {
                 }
                 if (!output)
                 {
-                        std::cerr << "Failed to write result.json\n";
+                        std::cerr << "Failed to write result.json in the current directory\n";
                         return false;
                 }
                 return true;
+        }
+
+        int run_selected(std::string_view selected)
+        {
+                if (!selected.empty())
+                {
+                        ScenarioRun run{.name = selected, .result = {}};
+                        if (!raftsim::config::get_workload_writes(selected, run.expected_writes))
+                        {
+                                std::cerr << "Unknown scenario: " << selected << '\n';
+                                return 1;
+                        }
+                        if (!run_scenario(run))
+                        {
+                                return 1;
+                        }
+                        std::cout << "Scenario:\n";
+                        print_summary(run);
+                        return passed(run) ? 0 : 1;
+                }
+
+                std::array<ScenarioRun, baseline_names.size()> runs{};
+                bool complete = true;
+                for (std::size_t i = 0; i < baseline_names.size(); ++i)
+                {
+                        auto& run = runs[i];
+                        run.name = baseline_names[i];
+                        if (!raftsim::config::get_workload_writes(run.name, run.expected_writes))
+                        {
+                                std::cerr << "Missing required baseline scenario: " << run.name << '\n';
+                                complete = false;
+                        }
+                }
+                if (!complete)
+                {
+                        return 1;
+                }
+
+                std::size_t passed_count{};
+                for (auto& run : runs)
+                {
+                        if (!run_scenario(run))
+                        {
+                                return 1;
+                        }
+                        passed_count += passed(run);
+                }
+                const bool success = passed_count == runs.size();
+                std::cout << "Baseline: " << (success ? "PASS" : "FAIL") << " (" << passed_count << '/' << runs.size() << ")\n";
+                for (const auto& run : runs)
+                {
+                        print_summary(run);
+                }
+                if (!write_result(runs))
+                {
+                        return 1;
+                }
+                std::cout << "Result: result.json\n";
+                return success ? 0 : 1;
         }
 }
 
 int main(int argc, char* argv[])
 {
         std::string_view config_path = "scenarios.json";
-
-        for (int i = 1; i < argc; i++)
+        std::string_view selected;
+        for (int i = 1; i < argc; ++i)
         {
                 const std::string_view arg = argv[i];
-
                 if (arg == "-h" || arg == "--help")
                 {
-                        std::cout << "Usage: raftsim [-c <path>]\n"
-                                     "       raftsim -h | --help\n\n"
-                                     "Run a five-node Raft simulation for each scenario in a JSON configuration.\n\n"
-                                     "Options:\n"
-                                     "  -c, --config <path>  Read configuration from <path> (default: scenarios.json).\n"
-                                     "  -h, --help           Show this help and exit without running scenarios.\n\n"
-                                     "Both default and custom configurations must include normal_writes,\n"
-                                     "leader_crash, and network_partition. If any is missing, the command\n"
-                                     "exits with an error without writing result.json.\n\n"
-                                     "Results: Prints per-scenario validation and writes result.json in the\n"
-                                     "working directory, replacing any existing file.\n";
+                        print_help();
                         return 0;
                 }
-
-                if (arg == "-c" || arg == "--config")
+                const bool config = arg == "-c" || arg == "--config";
+                if (!config && arg != "--scenario")
                 {
-                        if (i + 1 >= argc)
-                        {
-                                std::cerr << arg << " requires a file path\n";
-                                return 1;
-                        }
-                        const std::string_view path = argv[i + 1];
-                        if (path.empty() || path.starts_with('-'))
-                        {
-                                std::cerr << arg << " requires a file path\n";
-                                return 1;
-                        }
-
-                        config_path = path;
-                        ++i;
-                        continue;
+                        std::cerr << "Unknown argument: " << arg << " (see --help)\n";
+                        return 1;
                 }
-
-                std::cerr << "Unknown argument: " << arg << '\n';
-                return 1;
+                const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
+                if (value.empty() || value.starts_with('-'))
+                {
+                        std::cerr << arg << (config ? " requires a file path\n" : " requires a scenario name\n");
+                        return 1;
+                }
+                (config ? config_path : selected) = value;
+                ++i;
         }
 
         if (!raftsim::config::onload({.path = std::string{config_path}}))
         {
                 return 1;
         }
-
-        std::cout << "Config: " << config_path << '\n';
-
-        std::size_t scenario_count{};
-        if (!raftsim::config::get_scenario_count(scenario_count))
-        {
-                return 1;
-        }
-
-        auto baseline = Json::object();
-        for (std::size_t i = 0; i < scenario_count; ++i)
-        {
-                std::string_view scenario_name;
-                if (!raftsim::config::get_scenario_name(i, scenario_name))
-                {
-                        return 1;
-                }
-
-                raftsim::Simulator simulator;
-                if (!simulator.init(scenario_name))
-                {
-                        std::cerr << "Failed to initialize scenario: " << scenario_name << '\n';
-                        return 1;
-                }
-
-                std::cout << "Running scenario: " << scenario_name << '\n';
-                raftsim::SimulationResult result;
-                if (!simulator.exec(result))
-                {
-                        std::cerr << "Scenario failed: " << scenario_name << '\n';
-                        return 1;
-                }
-
-                if (!add_baseline_result(scenario_name, result, baseline))
-                {
-                        return 1;
-                }
-                const auto& validation = result.validation;
-                std::cout << "Validation: " << scenario_name
-                          << " committed_entries=" << validation.committed_entries
-                          << " election_safety=" << (validation.election_safety_passed ? "passed" : "failed")
-                          << " committed_log_consistency=" << (validation.committed_log_consistency_passed ? "passed" : "failed")
-                          << " majority_replication=" << (validation.majority_replication_passed ? "passed" : "failed")
-                          << " expected_writes=" << (validation.expected_writes_passed ? "passed" : "failed") << '\n';
-        }
-
-        const bool written = write_result(baseline);
+        const auto status = run_selected(selected);
         (void)raftsim::config::unload();
-        return written ? 0 : 1;
+        return status;
 }
