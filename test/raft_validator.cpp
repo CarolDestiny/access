@@ -45,7 +45,13 @@ namespace {
                 check(validator.validate(nodes, live, expected, result), "validate the final snapshot");
                 check(result.committed_entries == 2 && result.election_safety_passed &&
                         result.committed_log_consistency_passed && result.majority_replication_passed &&
-                        result.expected_writes_passed, "count stored copies without requiring local commit on every follower");
+                        result.expected_writes_passed && !result.live_committed_logs_consistent,
+                        "majority replication does not imply convergence of all live committed prefixes");
+
+                check(nodes[1].set_commit_index(2) && nodes[2].set_commit_index(2), "advance the followers' commits");
+                const std::array<NodeId, 3> caught_up{0, 1, 2};
+                check(validator.observe(nodes) && validator.validate(nodes, caught_up, expected, result) &&
+                        result.live_committed_logs_consistent, "all live committed prefixes match despite an uncommitted tail");
 
                 const std::array<NodeId, 3> reduced_live{0, 1, 3};
                 const std::array<std::string, 2> duplicate{"first", "first"};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "node_state.hpp"
+#include "raft_validator.hpp"
 #include "scheduler.hpp"
 #include "types.hpp"
 
@@ -13,14 +14,21 @@
 #include <vector>
 
 namespace raftsim {
-        struct RaftValidationResult;
+        struct SimulationResult;
         class Simulator;
 }
+
+struct raftsim::SimulationResult {
+        RaftValidationResult validation;
+        std::optional<scheduler::SimTime> reelection_time;
+        bool logs_consistent_after_heal{};
+};
 
 class raftsim::Simulator {
 public:
         [[nodiscard]] bool init(std::string_view scenario_name);
         [[nodiscard]] bool exec(RaftValidationResult& out);
+        [[nodiscard]] bool exec(SimulationResult& out);
 
 private:
         friend struct SimulatorTestAccess;
@@ -29,6 +37,7 @@ private:
         class LeaderCrashEvent;
         struct DeferredWrite;
         struct Partition;
+        struct LeaderCrash;
 
         [[nodiscard]] bool init_faults();
         [[nodiscard]] bool init_partition(std::size_t index);
@@ -59,6 +68,11 @@ private:
                 std::vector<bool> second_group;
         };
 
+        struct LeaderCrash {
+                scheduler::SimTime at;
+                std::uint64_t term;
+        };
+
         std::string scenario_name_;
         std::string network_name_;
         std::uint64_t workload_writes_{};
@@ -72,6 +86,7 @@ private:
         std::vector<NodeId> live_nodes_;
         std::vector<std::uint64_t> commit_triggered_crashes_;
         std::vector<Partition> partitions_;
+        std::optional<LeaderCrash> first_leader_crash_;
         NodeId client_node_{};
         std::vector<std::string> expected_commands_;
         std::deque<DeferredWrite> deferred_writes_;

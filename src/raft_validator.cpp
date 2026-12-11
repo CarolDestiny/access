@@ -71,6 +71,7 @@ namespace raftsim {
 
                 std::vector<bool> seen(nodes.size());
                 std::size_t matching_nodes{};
+                bool live_committed_logs_consistent = !live_nodes.empty();
                 for (const auto id : live_nodes)
                 {
                         if (id < 0 || static_cast<std::size_t>(id) >= nodes.size() || seen[static_cast<std::size_t>(id)])
@@ -80,11 +81,13 @@ namespace raftsim {
                         const auto index = static_cast<std::size_t>(id);
                         seen[index] = true;
                         const auto& log = nodes[index].log();
-                        if (log.size() >= committed_prefix_.size() &&
-                            std::ranges::equal(std::span{log}.first(committed_prefix_.size()), committed_prefix_, same_entry))
+                        const bool matches = log.size() >= committed_prefix_.size() &&
+                                std::ranges::equal(std::span{log}.first(committed_prefix_.size()), committed_prefix_, same_entry);
+                        if (matches)
                         {
                                 ++matching_nodes;
                         }
+                        live_committed_logs_consistent &= matches && nodes[index].commit_index() == committed_prefix_.size();
                 }
 
                 bool expected_writes_passed = expected_commands.size() == committed_prefix_.size();
@@ -115,7 +118,8 @@ namespace raftsim {
                         .election_safety_passed = election_safety_passed_,
                         .committed_log_consistency_passed = committed_log_consistency_passed_,
                         .majority_replication_passed = matching_nodes > nodes.size() / 2,
-                        .expected_writes_passed = expected_writes_passed
+                        .expected_writes_passed = expected_writes_passed,
+                        .live_committed_logs_consistent = committed_log_consistency_passed_ && live_committed_logs_consistent
                 };
                 return true;
         }

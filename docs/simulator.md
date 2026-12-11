@@ -54,11 +54,17 @@
 [[nodiscard]] bool exec(
         RaftValidationResult& out
 );
+
+[[nodiscard]] bool exec(
+        SimulationResult& out
+);
 ```
 
 | 参数 | 说明 |
 | --- | --- |
-| `out` | 正常结束时接收提交条数和各项校验结果。执行失败时保持不变。 |
+| `out` | 正常结束时接收校验结果；使用 `SimulationResult` 时还接收重选耗时和分区恢复结果。执行失败时保持不变。 |
+
+`SimulationResult::reelection_time` 是首次实际 Leader 崩溃到存活节点在更高任期首次当选的虚拟耗时；未测到时为空。`logs_consistent_after_heal` 仅在配置的分区均已触发并恢复、且场景结束时全部存活节点的已提交日志前缀一致时为 `true`。未提交尾部不参与比较。
 
 **返回值**：正常停止并完成校验时返回 `true`，各项检查是否通过由 `out` 报告。尚未成功初始化、事件处理失败、校验输入无效或队列提前变空时返回 `false`。
 

@@ -21,6 +21,7 @@ struct raftsim::RaftValidationResult {
         bool committed_log_consistency_passed{};
         bool majority_replication_passed{};
         bool expected_writes_passed{};
+        bool live_committed_logs_consistent{};
 };
 
 class raftsim::RaftValidator {

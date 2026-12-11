@@ -194,14 +194,19 @@ namespace {
                 for (const auto* scenario : {"crash", "timed_crash"})
                 {
                         check(simulator.init(scenario), "initialize Leader crash scenario");
-                        check(simulator.exec(result) && result.committed_entries == 4 && result.election_safety_passed &&
-                                result.committed_log_consistency_passed && result.majority_replication_passed &&
-                                result.expected_writes_passed, "surviving cluster passes all checks after Leader crash");
+                        raftsim::SimulationResult run;
+                        check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.election_safety_passed &&
+                                run.validation.committed_log_consistency_passed && run.validation.majority_replication_passed &&
+                                run.validation.expected_writes_passed, "surviving cluster passes all checks after Leader crash");
+                        check(run.reelection_time && run.reelection_time->count() > 0 && !run.logs_consistent_after_heal,
+                                "measure reelection without reporting partition recovery");
                         raftsim::SimulatorTestAccess::check_crash_result(simulator);
                 }
                 check(simulator.init("early_crash"), "initialize time trigger before any election");
-                check(simulator.exec(result) && result.committed_entries == 4 && result.expected_writes_passed,
-                        "a time trigger without an elected Leader is skipped");
+                raftsim::SimulationResult run;
+                check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.expected_writes_passed &&
+                        !run.reelection_time && !run.logs_consistent_after_heal,
+                        "a skipped time trigger does not measure an ordinary election");
                 check(simulator.init("valid"), "reset before checking delivery to a crashed Leader");
                 raftsim::SimulatorTestAccess::check_crash_delivery(simulator);
                 check(simulator.init("partitioned"), "initialize timed network partition");
@@ -209,9 +214,10 @@ namespace {
                 check(simulator.init("partitioned"), "reset timed network partition for integration test");
                 raftsim::SimulatorTestAccess::check_partition_recovery(simulator);
                 check(simulator.init("partition_after_commit"), "initialize commit-triggered network partition");
-                check(simulator.exec(result) && result.committed_entries == 2 && result.expected_writes_passed &&
-                        result.election_safety_passed && result.committed_log_consistency_passed && result.majority_replication_passed,
-                        "commit-triggered partition recovers and validates");
+                check(simulator.exec(run) && run.validation.committed_entries == 2 && run.validation.expected_writes_passed &&
+                        run.validation.election_safety_passed && run.validation.committed_log_consistency_passed &&
+                        run.validation.majority_replication_passed && run.logs_consistent_after_heal && !run.reelection_time,
+                        "commit-triggered partition heals and all live committed logs converge");
                 raftsim::SimulatorTestAccess::check_commit_triggered_partition(simulator);
                 check(raftsim::config::unload(), "unload isolated test configuration");
         }

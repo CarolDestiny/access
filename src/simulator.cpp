@@ -99,6 +99,7 @@ namespace raftsim {
         {
                 commit_triggered_crashes_.clear();
                 partitions_.clear();
+                first_leader_crash_.reset();
                 std::size_t fault_count{};
                 if (!config::get_fault_count(scenario_name_, fault_count))
                 {
@@ -234,6 +235,10 @@ namespace raftsim {
                 const auto& node = nodes_[static_cast<std::size_t>(leader)];
                 std::cerr << '[' << scheduler_.now().count() << " ms] Leader " << leader
                           << " crashed in term " << node.current_term() << " at commit index " << node.commit_index() << '\n';
+                if (!first_leader_crash_)
+                {
+                        first_leader_crash_ = LeaderCrash{scheduler_.now(), node.current_term()};
+                }
                 std::erase(live_nodes_, leader);
                 if (client_node_ == leader && !live_nodes_.empty())
                 {
@@ -268,12 +273,24 @@ namespace raftsim {
 
         bool Simulator::exec(RaftValidationResult& out)
         {
+                SimulationResult result;
+                if (!exec(result))
+                {
+                        return false;
+                }
+                out = result.validation;
+                return true;
+        }
+
+        bool Simulator::exec(SimulationResult& out)
+        {
                 if (!initialized_)
                 {
                         return false;
                 }
                 initialized_ = false;
                 RaftValidator validator;
+                SimulationResult result;
 
                 scheduler::EventPtr event;
                 while (scheduler_.pop_next(event))
@@ -285,7 +302,28 @@ namespace raftsim {
                         }
                         if (stop)
                         {
-                                return validator.validate(nodes_, live_nodes_, expected_commands_, out);
+                                if (!validator.validate(nodes_, live_nodes_, expected_commands_, result.validation))
+                                {
+                                        return false;
+                                }
+                                const auto now = scheduler_.now();
+                                result.logs_consistent_after_heal = !partitions_.empty() &&
+                                        std::ranges::all_of(partitions_, [now](const Partition& partition)
+                                        {
+                                                return partition.start && now >= *partition.start &&
+                                                        now - *partition.start >= partition.duration;
+                                        }) && result.validation.live_committed_logs_consistent;
+                                out = result;
+                                return true;
+                        }
+                        if (first_leader_crash_ && !result.reelection_time &&
+                                std::ranges::any_of(live_nodes_, [this](NodeId id)
+                                {
+                                        const auto& node = nodes_[static_cast<std::size_t>(id)];
+                                        return node.role() == NodeRole::leader && node.current_term() > first_leader_crash_->term;
+                                }))
+                        {
+                                result.reelection_time = scheduler_.now() - first_leader_crash_->at;
                         }
                         activate_commit_triggered_partitions();
                         if (!check_commit_triggered_crash())
