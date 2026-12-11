@@ -1,0 +1,31 @@
+{
+    "cluster": {
+        "nodes": 5,
+        "seed": 42,
+        "election_timeout_ms": [150, 300],
+        "heartbeat_interval_ms": 50
+    },
+    "networks": {
+        "fixed": { "delay_ms": 7, "jitter_ms": 0 },
+        "small_base": { "delay_ms": 1, "jitter_ms": 4 },
+        "large_base": { "delay_ms": 9223372036854775807, "jitter_ms": 9223372036854775807 },
+        "asymmetric": {
+            "latency_matrix_ms": [
+                [0, 5, 5, 120, 120],
+                [5, 0, 5, 120, 120],
+                [5, 5, 0, 120, 120],
+                [80, 80, 80, 0, 3],
+                [80, 80, 80, 3, 0]
+            ],
+            "jitter_ms": 2
+        }
+    },
+    "scenarios": {
+        "test": {
+            "network": "asymmetric",
+            "workload": { "writes": 1, "interval_ms": 100 },
+            "max_time_ms": 1000,
+            "faults": []
+        }
+    }
+}

@@ -38,6 +38,11 @@ namespace raftsim::scheduler {
                 return now_;
         }
 
+        std::mt19937_64& Scheduler::network_random() noexcept
+        {
+                return network_random_;
+        }
+
         bool Scheduler::LaterEvent::operator()(const QueuedEvent& lhs, const QueuedEvent& rhs) const noexcept
         {
                 if (lhs.event->at != rhs.event->at)

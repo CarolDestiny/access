@@ -4,6 +4,7 @@
 #include "client_write_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
+#include "network_delay.hpp"
 
 #include <iostream>
 #include <limits>
@@ -61,7 +62,8 @@ namespace raftsim::events {
                 }
 
                 std::chrono::milliseconds delay{};
-                if (!config::base_delay(network_name, candidate_id, target_id, delay))
+                if (!network_delay::delivery_delay(network_name, candidate_id, target_id, scheduler.network_random(), delay) ||
+                        delay > scheduler::SimTime::max() - scheduler.now())
                 {
                         return false;
                 }
@@ -116,7 +118,8 @@ namespace raftsim::events {
                         }
 
                         std::chrono::milliseconds delay{};
-                        if (!config::base_delay(*event->network_name, event->target_id, event->candidate_id, delay))
+                        if (!network_delay::delivery_delay(*event->network_name, event->target_id, event->candidate_id, event->scheduler->network_random(), delay) ||
+                                delay > scheduler::SimTime::max() - event->scheduler->now())
                         {
                                 return false;
                         }

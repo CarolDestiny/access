@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -71,9 +72,15 @@ struct raftsim::scheduler::Event {
 
 class raftsim::scheduler::Scheduler {
 public:
+        Scheduler() = default;
+        explicit Scheduler(std::uint64_t seed) : network_random_{seed}
+        {
+        }
+
         [[nodiscard]] bool schedule(EventPtr event);
         [[nodiscard]] bool pop_next(EventPtr& out) noexcept;
         [[nodiscard]] SimTime now() const noexcept;
+        [[nodiscard]] std::mt19937_64& network_random() noexcept;
 
 private:
         struct QueuedEvent;
@@ -91,4 +98,5 @@ private:
         SimTime now_{};
         std::uint64_t next_sequence_{};
         std::vector<QueuedEvent> events_;
+        std::mt19937_64 network_random_;
 };

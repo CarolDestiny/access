@@ -1,7 +1,7 @@
 #include "client_write_event.hpp"
 
 #include "append_entries_event.hpp"
-#include "config.hpp"
+#include "network_delay.hpp"
 
 #include <memory>
 #include <utility>
@@ -23,7 +23,8 @@ namespace raftsim::events {
                 )
                 {
                         scheduler::SimTime delay{};
-                        if (server_id != client_node && !config::base_delay(*context.network_name, server_id, client_node, delay))
+                        if ((server_id != client_node && !network_delay::delivery_delay(*context.network_name, server_id, client_node, context.scheduler->network_random(), delay)) ||
+                                delay > scheduler::SimTime::max() - context.scheduler->now())
                         {
                                 return false;
                         }
@@ -87,7 +88,8 @@ namespace raftsim::events {
                         return false;
                 }
                 scheduler::SimTime delay{};
-                if (client_node != target_id && !config::base_delay(network_name, client_node, target_id, delay))
+                if ((client_node != target_id && !network_delay::delivery_delay(network_name, client_node, target_id, scheduler.network_random(), delay)) ||
+                        delay > scheduler::SimTime::max() - scheduler.now())
                 {
                         return false;
                 }

@@ -10,6 +10,7 @@
 | **调度器** | [`schedule`](#schedule) | 将事件加入队列 |
 |  | [`pop_next`](#pop_next) | 取出下一个事件 |
 |  | [`now`](#now) | 查询当前虚拟时间 |
+|  | [`network_random`](#network_random) | 获取本轮投递使用的随机引擎 |
 
 ## 调用约定
 
@@ -89,5 +90,15 @@ struct Event {
 ```
 
 **返回值**：当前虚拟时刻。初始值为零；成功取出事件后推进到该事件的发生时间。
+
+#### `network_random`
+
+获取随调度器实例保存的网络随机引擎。可通过 `Scheduler(std::uint64_t seed)` 指定种子；默认构造使用引擎的默认种子。队列排序不使用此引擎。
+
+```cpp
+[[nodiscard]] std::mt19937_64& Scheduler::network_random() noexcept;
+```
+
+**返回值**：本实例的随机引擎引用。
 
 [返回索引](#接口索引)

@@ -2,6 +2,7 @@
 
 #include "append_entries_event.hpp"
 #include "config.hpp"
+#include "network_delay.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -56,6 +57,7 @@ namespace {
     "cluster": {"nodes": 5, "seed": 7, "election_timeout_ms": [10, 11], "heartbeat_interval_ms": 5},
     "networks": {
         "uniform": {"delay_ms": 1, "jitter_ms": 0},
+        "with_jitter": {"latency_matrix_ms": [[0,3,4,4,4],[7,0,4,4,4],[4,4,0,4,4],[4,4,4,0,4],[4,4,4,4,0]], "jitter_ms": 2},
         "asymmetric": {"latency_matrix_ms": [[0,3,4,4,4],[7,0,4,4,4],[4,4,0,4,4],[4,4,4,0,4],[4,4,4,4,0]], "jitter_ms": 0}
     },
     "scenarios": {"test": {"network": "uniform", "workload": {"writes": 1, "interval_ms": 1}, "max_time_ms": 100, "faults": []}}
@@ -116,6 +118,28 @@ namespace {
 
                 Event malformed{raftsim::scheduler::EventId::client_write, scheduler.now(), scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7};
                 check(!raftsim::events::handle_client_write(malformed), "reject base event with mismatched derived type");
+        }
+
+        void check_jitter_on_both_directions()
+        {
+                using namespace raftsim::events;
+                using raftsim::network_delay::delivery_delay;
+                Scheduler scheduler{7};
+                std::mt19937_64 expected_random{7};
+                std::vector<NodeState> nodes(3);
+                const std::string network_name{"with_jitter"};
+                SimTime forward{}, reverse{};
+                check(delivery_delay(network_name, 0, 1, expected_random, forward) &&
+                        delivery_delay(network_name, 1, 0, expected_random, reverse), "sample expected delays in send order");
+                check(send_client_write(scheduler, nodes, network_name, SimTime{10}, SimTime{11}, 7, 1, 19, "write-19"),
+                        "schedule a remote write with jitter");
+                std::unique_ptr<Event> event;
+                check(scheduler.pop_next(event) && event->id == raftsim::scheduler::EventId::client_write && event->at == forward,
+                        "request uses the outbound delay sample");
+                check(handle_client_write(*event) && scheduler.pop_next(event) &&
+                        event->id == raftsim::scheduler::EventId::client_write_response && event->at == forward + reverse,
+                        "response uses a separate sample in the reverse direction");
+                check(scheduler.network_random() == expected_random, "exactly one sample is taken for each remote send");
         }
 
         void check_leadership_loss_returns_failure()
@@ -197,6 +221,7 @@ int main()
         {
                 ConfigFixture config;
                 check_client_write_is_appended_by_leader();
+                check_jitter_on_both_directions();
                 check_redirect_then_commit_response();
                 check_leadership_loss_returns_failure();
                 return 0;

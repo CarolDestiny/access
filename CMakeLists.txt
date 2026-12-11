@@ -11,6 +11,7 @@ add_executable(
         raftsim
         src/main.cpp
         src/config.cpp
+        src/network_delay.cpp
         src/scheduler.cpp
         src/simulator.cpp
         src/election_timeout_event.cpp
@@ -32,6 +33,16 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
         add_executable(
+                raftsim_network_delay_test
+                test/network_delay.cpp
+                src/config.cpp
+                src/network_delay.cpp
+        )
+        target_include_directories(raftsim_network_delay_test PRIVATE include)
+        target_link_libraries(raftsim_network_delay_test PRIVATE nlohmann_json::nlohmann_json)
+        add_test(NAME network_delay COMMAND raftsim_network_delay_test "${CMAKE_CURRENT_SOURCE_DIR}/test/network_delay.json")
+
+        add_executable(
                 raftsim_config_test
                 test/config.cpp
                 src/config.cpp
@@ -52,6 +63,7 @@ if(BUILD_TESTING)
                 raftsim_simulator_test
                 test/simulator.cpp
                 src/config.cpp
+                src/network_delay.cpp
                 src/scheduler.cpp
                 src/simulator.cpp
                 src/election_timeout_event.cpp
@@ -70,6 +82,7 @@ if(BUILD_TESTING)
                 raftsim_election_timeout_event_test
                 test/election_timeout_event.cpp
                 src/config.cpp
+                src/network_delay.cpp
                 src/scheduler.cpp
                 src/simulator.cpp
                 src/election_timeout_event.cpp
@@ -88,6 +101,7 @@ if(BUILD_TESTING)
                 raftsim_request_vote_event_test
                 test/request_vote_event.cpp
                 src/config.cpp
+                src/network_delay.cpp
                 src/scheduler.cpp
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
@@ -104,6 +118,7 @@ if(BUILD_TESTING)
                 raftsim_append_entries_event_test
                 test/append_entries_event.cpp
                 src/config.cpp
+                src/network_delay.cpp
                 src/scheduler.cpp
                 src/election_timeout_event.cpp
                 src/request_vote_event.cpp
@@ -120,6 +135,7 @@ if(BUILD_TESTING)
                 raftsim_client_write_event_test
                 test/client_write_event.cpp
                 src/config.cpp
+                src/network_delay.cpp
                 src/scheduler.cpp
                 src/node_state.cpp
                 src/election_timeout_event.cpp
@@ -136,6 +152,7 @@ if(BUILD_TESTING)
                 raftsim_workload_write_event_test
                 test/workload_write_event.cpp
                 src/config.cpp
+                src/network_delay.cpp
                 src/scheduler.cpp
                 src/node_state.cpp
                 src/election_timeout_event.cpp
@@ -161,6 +178,7 @@ if(BUILD_TESTING)
                 get_filename_component(CXX_COMPILER_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
                 set_tests_properties(
                         config
+                        network_delay
                         scheduler
                         simulator
                         election_timeout_event

@@ -55,7 +55,7 @@ namespace raftsim {
                 election_timeout_min_ = election_timeout_min;
                 election_timeout_max_ = election_timeout_max;
                 seed_ = seed;
-                scheduler_ = scheduler::Scheduler{};
+                scheduler_ = scheduler::Scheduler{seed_};
                 nodes_.assign(static_cast<std::size_t>(node_count), NodeState{});
                 live_nodes_.resize(nodes_.size());
                 std::iota(live_nodes_.begin(), live_nodes_.end(), NodeId{0});
