@@ -298,19 +298,19 @@ namespace raftsim {
                         return true;
                 }
                 const auto committed = nodes_[static_cast<std::size_t>(leader)].commit_index();
-                const auto trigger = std::ranges::find_if(commit_triggered_crashes_, [committed](const CommitTriggeredCrash& crash)
+                for (auto trigger = commit_triggered_crashes_.begin(); trigger != commit_triggered_crashes_.end();)
                 {
-                        return committed >= crash.threshold;
-                });
-                if (trigger == commit_triggered_crashes_.end())
-                {
-                        return true;
+                        if (committed < trigger->threshold)
+                        {
+                                ++trigger;
+                                continue;
+                        }
+                        if (!crash_node(trigger->target.value_or(leader)))
+                        {
+                                return false;
+                        }
+                        trigger = commit_triggered_crashes_.erase(trigger);
                 }
-                if (!crash_node(trigger->target.value_or(leader)))
-                {
-                        return false;
-                }
-                commit_triggered_crashes_.erase(trigger);
                 return true;
         }
 
