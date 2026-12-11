@@ -3,6 +3,7 @@
 #include "append_entries_event.hpp"
 #include "client_write_event.hpp"
 #include "config.hpp"
+#include "election_timeout_event.hpp"
 #include "raft_validator.hpp"
 #include "request_vote_event.hpp"
 #include "workload_write_event.hpp"
@@ -23,6 +24,7 @@ namespace raftsim {
                         return simulator.nodes_;
                 }
 
+                static void schedule_initial_election(Simulator& simulator, NodeId candidate);
                 static void check_retry_responses(Simulator& simulator);
                 static void check_crash_delivery(Simulator& simulator);
                 static void check_crash_result(const Simulator& simulator);
@@ -171,6 +173,11 @@ namespace {
 
                 const TempDirectory temp;
                 check(raftsim::config::onload({.path = temp.write_config()}), "load isolated test configuration");
+                const auto init_with_election = [&simulator](std::string_view scenario)
+                {
+                        check(simulator.init(scenario), "initialize integration scenario");
+                        raftsim::SimulatorTestAccess::schedule_initial_election(simulator, 1);
+                };
                 check(simulator.init("valid"), "initialize valid scenario");
                 std::ostringstream output;
                 auto* original_output = std::cerr.rdbuf(output.rdbuf());
@@ -207,7 +214,7 @@ namespace {
                         !result.expected_writes_passed, "report missing writes without retaining prior commits");
                 for (const auto* scenario : {"crash", "timed_crash", "commit_node_crash"})
                 {
-                        check(simulator.init(scenario), "initialize Leader crash scenario");
+                        init_with_election(scenario);
                         raftsim::SimulationResult run;
                         check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.election_safety_passed &&
                                 run.validation.committed_log_consistency_passed && run.validation.majority_replication_passed &&
@@ -221,7 +228,7 @@ namespace {
                 check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.expected_writes_passed &&
                         !run.reelection_time && !run.logs_consistent_after_heal,
                         "a skipped time trigger does not measure an ordinary election");
-                check(simulator.init("timed_node_crash"), "initialize timed crash of the client host");
+                init_with_election("timed_node_crash");
                 check(simulator.exec(run) && run.validation.committed_entries == 4 && run.validation.expected_writes_passed &&
                         run.validation.majority_replication_passed && !run.reelection_time,
                         "Follower crash does not require reelection or stop writes");
@@ -230,7 +237,7 @@ namespace {
                 raftsim::SimulatorTestAccess::check_crash_delivery(simulator);
                 check(simulator.init("partitioned"), "initialize timed network partition");
                 raftsim::SimulatorTestAccess::check_partition_delivery(simulator);
-                check(simulator.init("partitioned"), "reset timed network partition for integration test");
+                init_with_election("partitioned");
                 raftsim::SimulatorTestAccess::check_partition_recovery(simulator);
                 check(simulator.init("partition_after_commit"), "initialize commit-triggered network partition");
                 check(simulator.exec(run) && run.validation.committed_entries == 2 && run.validation.expected_writes_passed &&
@@ -240,6 +247,16 @@ namespace {
                 raftsim::SimulatorTestAccess::check_commit_triggered_partition(simulator);
                 check(raftsim::config::unload(), "unload isolated test configuration");
         }
+}
+
+void raftsim::SimulatorTestAccess::schedule_initial_election(Simulator& simulator, NodeId candidate)
+{
+        // Give the candidate time to collect a majority before any random timeout.
+        const auto generation = simulator.nodes_[static_cast<std::size_t>(candidate)].election_timer_generation();
+        check(simulator.scheduler_.schedule(std::make_unique<events::ElectionTimeoutEvent>(
+                std::chrono::milliseconds{1}, candidate, generation, simulator.scheduler_, simulator.nodes_,
+                simulator.network_name_, simulator.election_timeout_min_, simulator.election_timeout_max_, simulator.seed_)),
+                "schedule a deterministic first election");
 }
 
 void raftsim::SimulatorTestAccess::check_retry_responses(Simulator& simulator)
@@ -325,7 +342,7 @@ void raftsim::SimulatorTestAccess::check_follower_crash(const Simulator& simulat
         check(simulator.nodes_[0].role() == NodeRole::follower && simulator.nodes_[0].commit_index() == 1 &&
                 simulator.nodes_[0].log().size() == 1, "the crashed Follower no longer processes replication");
         NodeId leader{};
-        check(simulator.find_live_leader(leader) && leader == 1 && simulator.nodes_[1].current_term() == 4,
+        check(simulator.find_live_leader(leader) && leader == 1 && simulator.nodes_[1].current_term() == 1,
                 "crashing a Follower does not replace the Leader or advance its term");
 }
 

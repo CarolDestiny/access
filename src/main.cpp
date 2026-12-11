@@ -99,7 +99,17 @@ int main(int argc, char* argv[])
 
                 if (arg == "-h" || arg == "--help")
                 {
-                        std::cout << "Usage: raftsim [-c <config.json>]\n";
+                        std::cout << "Usage: raftsim [-c <path>]\n"
+                                     "       raftsim -h | --help\n\n"
+                                     "Run a five-node Raft simulation for each scenario in a JSON configuration.\n\n"
+                                     "Options:\n"
+                                     "  -c, --config <path>  Read configuration from <path> (default: scenarios.json).\n"
+                                     "  -h, --help           Show this help and exit without running scenarios.\n\n"
+                                     "Both default and custom configurations must include normal_writes,\n"
+                                     "leader_crash, and network_partition. If any is missing, the command\n"
+                                     "exits with an error without writing result.json.\n\n"
+                                     "Results: Prints per-scenario validation and writes result.json in the\n"
+                                     "working directory, replacing any existing file.\n";
                         return 0;
                 }
 
