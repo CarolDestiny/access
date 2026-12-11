@@ -23,6 +23,8 @@ namespace raftsim {
                 }
 
                 static void check_retry_responses(Simulator& simulator);
+                static void check_crash_delivery(Simulator& simulator);
+                static void check_crash_result(const Simulator& simulator);
         };
 }
 
@@ -88,6 +90,24 @@ namespace {
             "max_time_ms": 1000,
             "faults": []
         },
+        "crash": {
+            "network": "uniform",
+            "workload": { "writes": 4, "interval_ms": 30 },
+            "max_time_ms": 1000,
+            "faults": [{"type": "crash_leader", "after_committed_writes": 1}]
+        },
+        "timed_crash": {
+            "network": "uniform",
+            "workload": { "writes": 4, "interval_ms": 30 },
+            "max_time_ms": 1000,
+            "faults": [{"type": "crash_leader", "at_ms": 55}]
+        },
+        "early_crash": {
+            "network": "uniform",
+            "workload": { "writes": 4, "interval_ms": 30 },
+            "max_time_ms": 1000,
+            "faults": [{"type": "crash_leader", "at_ms": 0}]
+        },
         "short": {
             "network": "uniform",
             "workload": { "writes": 2, "interval_ms": 10 },
@@ -147,6 +167,19 @@ namespace {
                 check(result.committed_entries == 0 && result.election_safety_passed &&
                         result.committed_log_consistency_passed && result.majority_replication_passed &&
                         !result.expected_writes_passed, "report missing writes without retaining prior commits");
+                for (const auto* scenario : {"crash", "timed_crash"})
+                {
+                        check(simulator.init(scenario), "initialize Leader crash scenario");
+                        check(simulator.exec(result) && result.committed_entries == 4 && result.election_safety_passed &&
+                                result.committed_log_consistency_passed && result.majority_replication_passed &&
+                                result.expected_writes_passed, "surviving cluster passes all checks after Leader crash");
+                        raftsim::SimulatorTestAccess::check_crash_result(simulator);
+                }
+                check(simulator.init("early_crash"), "initialize time trigger before any election");
+                check(simulator.exec(result) && result.committed_entries == 4 && result.expected_writes_passed,
+                        "a time trigger without an elected Leader is skipped");
+                check(simulator.init("valid"), "reset before checking delivery to a crashed Leader");
+                raftsim::SimulatorTestAccess::check_crash_delivery(simulator);
                 check(raftsim::config::unload(), "unload isolated test configuration");
         }
 }
@@ -205,6 +238,62 @@ void raftsim::SimulatorTestAccess::check_retry_responses(Simulator& simulator)
         }
         check(nodes[0].log().size() == 3 && nodes[0].log()[0].command == "first" &&
                 nodes[0].log()[1].command == "second" && nodes[0].log()[2].command == "third", "the FIFO preserves commands and omits leadership_lost");
+}
+
+void raftsim::SimulatorTestAccess::check_crash_result(const Simulator& simulator)
+{
+        check(simulator.nodes_.size() == 5 && simulator.live_nodes_.size() == 4,
+                "exactly one of the five configured nodes crashed");
+        NodeId leader{};
+        check(simulator.find_live_leader(leader), "a surviving node became Leader");
+        const auto& replacement = simulator.nodes_[static_cast<std::size_t>(leader)];
+        check(replacement.commit_index() == 4, "the new Leader commits the remaining writes");
+        for (NodeId id = 0; id < 5; ++id)
+        {
+                if (!simulator.is_live(id))
+                {
+                        const auto& crashed = simulator.nodes_[static_cast<std::size_t>(id)];
+                        check(crashed.role() == NodeRole::leader && crashed.commit_index() == 1 &&
+                                replacement.current_term() > crashed.current_term(),
+                                "the old Leader remains frozen at the crash threshold and is replaced in a higher term");
+                }
+        }
+}
+
+void raftsim::SimulatorTestAccess::check_crash_delivery(Simulator& simulator)
+{
+        using namespace events;
+        auto& scheduler = simulator.scheduler_;
+        auto& nodes = simulator.nodes_;
+        const auto& network = simulator.network_name_;
+        const auto min = simulator.election_timeout_min_;
+        const auto max = simulator.election_timeout_max_;
+        const auto seed = simulator.seed_;
+        scheduler = scheduler::Scheduler{};
+        nodes[0].set_current_term(2);
+        nodes[0].set_role(NodeRole::leader);
+        check(simulator.crash_leader() && !simulator.is_live(0) && simulator.client_node_ == 1,
+                "crashing the colocated Leader moves the client to a surviving node");
+
+        const auto dispatch = [&simulator](const scheduler::Event& event)
+        {
+                bool stop = true;
+                return simulator.dispatch(event, stop) && !stop;
+        };
+        const HeartbeatTimeoutEvent heartbeat{scheduler.now(), 0, 2, simulator.workload_interval_, scheduler, nodes, network, min, max, seed};
+        const ClientWriteEvent undelivered{scheduler.now(), 0, 8, "retry", scheduler, nodes, network, min, max, seed, 1};
+        check(dispatch(heartbeat) && dispatch(undelivered), "skip the dead Leader's timer and prevent delivery of writes");
+        scheduler::EventPtr event;
+        check(!scheduler.pop_next(event) && nodes[0].log().empty() && simulator.deferred_writes_.size() == 1,
+                "the dead Leader schedules nothing; the undelivered write goes back to the FIFO");
+
+        check(send_append_entries(scheduler, nodes, network, min, max, seed, 0, 1, 2, 0, 0, {}, 0),
+                "queue an AppendEntries representing a message already sent before the crash");
+        check(scheduler.pop_next(event) && dispatch(*event) && nodes[1].leader_hint() == 0,
+                "deliver messages to a surviving node even when the sender is dead");
+        check(simulator.deferred_writes_.size() == 1, "a dead Leader's delayed heartbeat cannot release the FIFO");
+        check(scheduler.pop_next(event) && event->id == scheduler::EventId::append_entries_response && dispatch(*event),
+                "drop the response addressed to the dead Leader");
 }
 
 int main()

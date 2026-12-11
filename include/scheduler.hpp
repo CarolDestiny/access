@@ -29,7 +29,8 @@ enum class raftsim::scheduler::EventId : std::uint32_t
         heartbeat_timeout = 6,
         client_write = 7,
         workload_write = 8,
-        client_write_response = 9
+        client_write_response = 9,
+        leader_crash = 10
 };
 
 struct raftsim::scheduler::Event {

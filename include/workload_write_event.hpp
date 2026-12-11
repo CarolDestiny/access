@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,11 @@ namespace raftsim::events {
                 WorkloadTarget target = WorkloadTarget::current_leader
         );
         [[nodiscard]] bool handle_workload_write(const scheduler::Event& event);
+        [[nodiscard]] bool handle_workload_write(
+                const scheduler::Event& event,
+                std::span<const NodeId> live_nodes,
+                NodeId client_node
+        );
 }
 
 class raftsim::events::WorkloadWriteEvent final : public raftsim::scheduler::Event {

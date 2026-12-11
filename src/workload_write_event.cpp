@@ -2,7 +2,9 @@
 
 #include "client_write_event.hpp"
 
+#include <algorithm>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <utility>
 
@@ -43,61 +45,68 @@ namespace raftsim::events {
                 return scheduler.schedule(std::move(event));
         }
 
-        bool handle_workload_write(const scheduler::Event& base_event)
+        bool handle_workload_write(const scheduler::Event& event)
+        {
+                if (!event.nodes)
+                {
+                        return false;
+                }
+                std::vector<NodeId> live_nodes(event.nodes->size());
+                std::iota(live_nodes.begin(), live_nodes.end(), NodeId{0});
+                return handle_workload_write(event, live_nodes, default_client_node);
+        }
+
+        bool handle_workload_write(const scheduler::Event& base_event, std::span<const NodeId> live_nodes, NodeId client_node)
         {
                 const auto* event = dynamic_cast<const WorkloadWriteEvent*>(&base_event);
-                if (!event || !event->scheduler || !event->nodes || !event->network_name || event->nodes->empty() || event->command.empty())
+                if (!event || !event->scheduler || !event->nodes || !event->network_name || event->command.empty() ||
+                        std::ranges::find(live_nodes, client_node) == live_nodes.end())
                 {
                         return false;
                 }
 
-                std::vector<NodeId> leaders;
-                std::vector<NodeId> followers;
-                for (NodeId node = 0; node < static_cast<NodeId>(event->nodes->size()); ++node)
+                std::vector<NodeId> candidates;
+                for (const auto node : live_nodes)
                 {
-                        if ((*event->nodes)[static_cast<std::size_t>(node)].role() == NodeRole::leader)
+                        if (node < 0 || static_cast<std::size_t>(node) >= event->nodes->size())
                         {
-                                leaders.push_back(node);
-                        }
-                        else
-                        {
-                                followers.push_back(node);
-                        }
-                }
-
-                std::vector<NodeId>* candidates = nullptr;
-                switch (event->target)
-                {
-                        case WorkloadTarget::current_leader:
-                                if (leaders.empty())
-                                {
-                                        return true;
-                                }
-                                candidates = &leaders;
-                                break;
-                        case WorkloadTarget::random_follower:
-                                candidates = &followers;
-                                break;
-                        case WorkloadTarget::random_node:
-                                candidates = nullptr;
-                                break;
-                        default:
                                 return false;
+                        }
+                        const bool leader = (*event->nodes)[static_cast<std::size_t>(node)].role() == NodeRole::leader;
+                        switch (event->target)
+                        {
+                                case WorkloadTarget::current_leader:
+                                        if (leader)
+                                        {
+                                                candidates.push_back(node);
+                                        }
+                                        break;
+                                case WorkloadTarget::random_follower:
+                                        if (!leader)
+                                        {
+                                                candidates.push_back(node);
+                                        }
+                                        break;
+                                case WorkloadTarget::random_node:
+                                        candidates.push_back(node);
+                                        break;
+                                default:
+                                        return false;
+                        }
                 }
 
-                const auto candidate_count = candidates ? candidates->size() : event->nodes->size();
-                if (candidate_count == 0)
+                if (candidates.empty())
                 {
                         return true;
                 }
                 std::mt19937_64 random{event->seed ^ event->request_id};
-                std::uniform_int_distribution<std::size_t> choose{0, candidate_count - 1};
-                const auto target = candidates ? (*candidates)[choose(random)] : static_cast<NodeId>(choose(random));
-                if (target == default_client_node)
+                std::uniform_int_distribution<std::size_t> choose{0, candidates.size() - 1};
+                const auto target = candidates[choose(random)];
+                if (target == client_node)
                 {
-                        ClientWriteEvent request{event->scheduler->now(), target, event->request_id, event->command, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed};
+                        ClientWriteEvent request{event->scheduler->now(), target, event->request_id, event->command, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, client_node};
                         return handle_client_write(request);
                 }
-                return send_client_write(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, target, event->request_id, event->command);
+                return send_client_write(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, target, event->request_id, event->command, client_node);
         }
 }

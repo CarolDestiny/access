@@ -78,11 +78,19 @@
 [[nodiscard]] bool handle_workload_write(
         const scheduler::Event& event
 );
+
+[[nodiscard]] bool handle_workload_write(
+        const scheduler::Event& event,
+        std::span<const NodeId> live_nodes,
+        NodeId client_node
+);
 ```
 
 | 参数 | 说明 |
 | --- | --- |
 | `event` | WorkloadWriteEvent 的基类引用。 |
+| `live_nodes` | 可用节点 ID；省略时默认为全部节点。 |
+| `client_node` | 客户端挂靠节点，必须在 `live_nodes` 中；省略时默认为节点 `0`。 |
 
 **返回值**：事件处理成功时返回 `true`，事件无效或客户端写处理失败时返回 `false`。由 Simulator 负责将待重发的写入加入积压队列。
 

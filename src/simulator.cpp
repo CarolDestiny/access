@@ -22,6 +22,13 @@ namespace raftsim {
                 }
         };
 
+        class Simulator::LeaderCrashEvent final : public scheduler::Event {
+        public:
+                explicit LeaderCrashEvent(scheduler::SimTime at) noexcept : Event{scheduler::EventId::leader_crash, at}
+                {
+                }
+        };
+
         bool Simulator::init(std::string_view scenario_name)
         {
                 initialized_ = false;
@@ -49,8 +56,15 @@ namespace raftsim {
                 seed_ = seed;
                 scheduler_ = scheduler::Scheduler{};
                 nodes_.assign(static_cast<std::size_t>(node_count), NodeState{});
+                live_nodes_.resize(nodes_.size());
+                std::iota(live_nodes_.begin(), live_nodes_.end(), NodeId{0});
+                client_node_ = events::default_client_node;
                 expected_commands_.clear();
                 deferred_writes_.clear();
+                if (!init_leader_crashes())
+                {
+                        return false;
+                }
 
                 for (NodeId node = 0; node < node_count; ++node)
                 {
@@ -80,6 +94,101 @@ namespace raftsim {
                 return true;
         }
 
+        bool Simulator::init_leader_crashes()
+        {
+                commit_triggered_crashes_.clear();
+                std::size_t fault_count{};
+                if (!config::get_fault_count(scenario_name_, fault_count))
+                {
+                        return false;
+                }
+                for (std::size_t index = 0; index < fault_count; ++index)
+                {
+                        config::FaultType type{};
+                        if (!config::get_fault_type(scenario_name_, index, type))
+                        {
+                                return false;
+                        }
+                        if (type != config::FaultType::crash_leader)
+                        {
+                                continue;
+                        }
+                        std::uint64_t threshold{};
+                        scheduler::SimTime at{};
+                        if (config::get_fault_after_committed_writes(scenario_name_, index, threshold))
+                        {
+                                commit_triggered_crashes_.push_back(threshold);
+                        }
+                        else if (!config::get_fault_at(scenario_name_, index, at) ||
+                                !scheduler_.schedule(std::make_unique<LeaderCrashEvent>(at)))
+                        {
+                                return false;
+                        }
+                }
+                return true;
+        }
+
+        bool Simulator::is_live(NodeId node) const noexcept
+        {
+                return std::ranges::find(live_nodes_, node) != live_nodes_.end();
+        }
+
+        bool Simulator::find_live_leader(NodeId& out) const noexcept
+        {
+                const auto leader = std::ranges::find_if(live_nodes_, [this](NodeId node)
+                {
+                        return nodes_[static_cast<std::size_t>(node)].role() == NodeRole::leader;
+                });
+                if (leader == live_nodes_.end())
+                {
+                        return false;
+                }
+                out = *leader;
+                return true;
+        }
+
+        bool Simulator::crash_leader()
+        {
+                NodeId leader{};
+                if (!find_live_leader(leader))
+                {
+                        return false;
+                }
+                const auto& node = nodes_[static_cast<std::size_t>(leader)];
+                std::cerr << '[' << scheduler_.now().count() << " ms] Leader " << leader
+                          << " crashed in term " << node.current_term() << " at commit index " << node.commit_index() << '\n';
+                std::erase(live_nodes_, leader);
+                if (client_node_ == leader && !live_nodes_.empty())
+                {
+                        client_node_ = live_nodes_.front();
+                }
+                return true;
+        }
+
+        bool Simulator::check_commit_triggered_crash()
+        {
+                NodeId leader{};
+                if (commit_triggered_crashes_.empty() || !find_live_leader(leader))
+                {
+                        return true;
+                }
+                const auto committed = nodes_[static_cast<std::size_t>(leader)].commit_index();
+                const auto trigger = std::ranges::find_if(commit_triggered_crashes_, [committed](std::uint64_t threshold)
+                {
+                        return committed >= threshold;
+                });
+                if (trigger == commit_triggered_crashes_.end())
+                {
+                        return true;
+                }
+                if (!crash_leader())
+                {
+                        return false;
+                }
+                commit_triggered_crashes_.erase(trigger);
+                return true;
+        }
+
         bool Simulator::exec(RaftValidationResult& out)
         {
                 if (!initialized_)
@@ -99,9 +208,11 @@ namespace raftsim {
                         }
                         if (stop)
                         {
-                                std::vector<NodeId> live_nodes(nodes_.size());
-                                std::iota(live_nodes.begin(), live_nodes.end(), NodeId{0});
-                                return validator.validate(nodes_, live_nodes, expected_commands_, out);
+                                return validator.validate(nodes_, live_nodes_, expected_commands_, out);
+                        }
+                        if (!check_commit_triggered_crash())
+                        {
+                                return false;
                         }
                 }
 
@@ -112,26 +223,60 @@ namespace raftsim {
         bool Simulator::dispatch(const scheduler::Event& event, bool& stop_out)
         {
                 stop_out = false;
+                const auto deliver = [this, &event]<typename Message>(const NodeId Message::* recipient, auto handler)
+                {
+                        const auto* message = dynamic_cast<const Message*>(&event);
+                        if (!message)
+                        {
+                                return false;
+                        }
+                        const auto node = message->*recipient;
+                        return node >= 0 && static_cast<std::size_t>(node) < nodes_.size() &&
+                                (!is_live(node) || handler(event));
+                };
                 switch (event.id)
                 {
                         case scheduler::EventId::stop:
                                 stop_out = handle_stop(event);
                                 return stop_out;
+                        case scheduler::EventId::leader_crash:
+                        {
+                                NodeId leader{};
+                                return dynamic_cast<const LeaderCrashEvent*>(&event) &&
+                                        (!find_live_leader(leader) || crash_leader());
+                        }
                         case scheduler::EventId::election_timeout:
-                                return events::handle_election_timeout(event);
+                                return deliver(&events::ElectionTimeoutEvent::node, events::handle_election_timeout);
                         case scheduler::EventId::request_vote_request:
+                                return deliver(&events::RequestVoteRequestEvent::target_id, events::handle_request_vote);
                         case scheduler::EventId::request_vote_response:
-                                return events::handle_request_vote(event);
+                                return deliver(&events::RequestVoteResponseEvent::candidate_id, events::handle_request_vote);
                         case scheduler::EventId::append_entries_request:
-                                return handle_append_entries_request(event);
+                                return deliver(&events::AppendEntriesRequestEvent::follower_id,
+                                        [this](const auto& request) { return handle_append_entries_request(request); });
                         case scheduler::EventId::append_entries_response:
-                                return events::handle_append_entries(event);
+                                return deliver(&events::AppendEntriesResponseEvent::leader_id, events::handle_append_entries);
                         case scheduler::EventId::heartbeat_timeout:
-                                return handle_heartbeat_timeout(event);
+                                return deliver(&events::HeartbeatTimeoutEvent::leader_id,
+                                        [this](const auto& timeout) { return handle_heartbeat_timeout(timeout); });
                         case scheduler::EventId::client_write:
+                        {
+                                const auto* write = dynamic_cast<const events::ClientWriteEvent*>(&event);
+                                if (!write || write->target_id < 0 || static_cast<std::size_t>(write->target_id) >= nodes_.size())
+                                {
+                                        return false;
+                                }
+                                if (!is_live(write->target_id))
+                                {
+                                        // The request never reached the server, so it is safe to retry.
+                                        deferred_writes_.push_back({write->request_id, write->command});
+                                        return true;
+                                }
                                 return events::handle_client_write(event);
+                        }
                         case scheduler::EventId::client_write_response:
-                                return handle_client_write_response(event);
+                                return deliver(&events::ClientWriteResponseEvent::client_node,
+                                        [this](const auto& response) { return handle_client_write_response(response); });
                         case scheduler::EventId::workload_write:
                                 return handle_workload_write(event);
                 }
@@ -148,11 +293,11 @@ namespace raftsim {
                 }
 
                 const auto& request = static_cast<const events::AppendEntriesRequestEvent&>(event);
-                if (deferred_writes_.empty() || request.follower_id != events::default_client_node)
+                if (deferred_writes_.empty() || request.follower_id != client_node_)
                 {
                         return true;
                 }
-                const auto& client_node = nodes_[events::default_client_node];
+                const auto& client_node = nodes_[static_cast<std::size_t>(client_node_)];
                 if (client_node.current_term() != request.term || client_node.leader_hint() != request.leader_id)
                 {
                         return true;
@@ -168,7 +313,7 @@ namespace raftsim {
                 }
 
                 const auto& heartbeat = static_cast<const events::HeartbeatTimeoutEvent&>(event);
-                if (deferred_writes_.empty() || heartbeat.leader_id != events::default_client_node)
+                if (deferred_writes_.empty() || heartbeat.leader_id != client_node_)
                 {
                         return true;
                 }
@@ -177,14 +322,25 @@ namespace raftsim {
 
         bool Simulator::handle_client_write_response(const scheduler::Event& event)
         {
+                const auto& response = static_cast<const events::ClientWriteResponseEvent&>(event);
+                const auto* redirect = std::get_if<events::ClientWriteRedirect>(&response.result);
+                if (redirect && redirect->leader_id >= 0 && static_cast<std::size_t>(redirect->leader_id) < nodes_.size() &&
+                        redirect->leader_id != response.server_id && response.client_node == client_node_ && !is_live(redirect->leader_id))
+                {
+                        if (redirect->command.empty())
+                        {
+                                return false;
+                        }
+                        deferred_writes_.push_back({response.request_id, redirect->command});
+                        return true;
+                }
                 if (!events::handle_client_write_response(event))
                 {
                         return false;
                 }
 
-                const auto& response = static_cast<const events::ClientWriteResponseEvent&>(event);
                 const auto* reason = std::get_if<events::ClientWriteFailure>(&response.result);
-                if (response.client_node == events::default_client_node && reason && (*reason == events::ClientWriteFailure::leader_unknown || *reason == events::ClientWriteFailure::stale_redirect) && !response.retry_command.empty())
+                if (response.client_node == client_node_ && reason && (*reason == events::ClientWriteFailure::leader_unknown || *reason == events::ClientWriteFailure::stale_redirect) && !response.retry_command.empty())
                 {
                         deferred_writes_.push_back({response.request_id, response.retry_command});
                 }
@@ -198,16 +354,15 @@ namespace raftsim {
                 {
                         return false;
                 }
-                if (write->target != events::WorkloadTarget::current_leader)
+                if (live_nodes_.empty())
                 {
-                        return events::handle_workload_write(event);
+                        return true;
                 }
-                if (deferred_writes_.empty() && std::ranges::any_of(nodes_, [](const NodeState& node)
+                NodeId leader{};
+                if (write->target != events::WorkloadTarget::current_leader ||
+                        (deferred_writes_.empty() && find_live_leader(leader)))
                 {
-                        return node.role() == NodeRole::leader;
-                }))
-                {
-                        return events::handle_workload_write(event);
+                        return events::handle_workload_write(event, live_nodes_, client_node_);
                 }
                 deferred_writes_.push_back({write->request_id, write->command});
                 return true;
@@ -216,7 +371,7 @@ namespace raftsim {
         bool Simulator::retry_deferred_writes(NodeId leader_id, std::uint64_t term)
         {
                 const auto& leader = nodes_[static_cast<std::size_t>(leader_id)];
-                if (leader.role() != NodeRole::leader || leader.current_term() != term)
+                if (!is_live(leader_id) || leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
                         return true;
                 }
@@ -224,7 +379,7 @@ namespace raftsim {
                 while (!deferred_writes_.empty())
                 {
                         const auto& write = deferred_writes_.front();
-                        if (!events::send_client_write(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, leader_id, write.request_id, write.command, events::default_client_node, term))
+                        if (!events::send_client_write(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, leader_id, write.request_id, write.command, client_node_, term))
                         {
                                 return false;
                         }

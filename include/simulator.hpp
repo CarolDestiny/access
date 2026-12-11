@@ -25,8 +25,14 @@ private:
         friend struct SimulatorTestAccess;
 
         class StopEvent;
+        class LeaderCrashEvent;
         struct DeferredWrite;
 
+        [[nodiscard]] bool init_leader_crashes();
+        [[nodiscard]] bool is_live(NodeId node) const noexcept;
+        [[nodiscard]] bool find_live_leader(NodeId& out) const noexcept;
+        [[nodiscard]] bool crash_leader();
+        [[nodiscard]] bool check_commit_triggered_crash();
         [[nodiscard]] bool dispatch(const scheduler::Event& event, bool& stop_out);
         [[nodiscard]] bool handle_stop(const scheduler::Event& event) const noexcept;
         [[nodiscard]] bool handle_append_entries_request(const scheduler::Event& event);
@@ -50,6 +56,9 @@ private:
         std::chrono::milliseconds election_timeout_max_{};
         std::uint64_t seed_{};
         std::vector<NodeState> nodes_;
+        std::vector<NodeId> live_nodes_;
+        std::vector<std::uint64_t> commit_triggered_crashes_;
+        NodeId client_node_{};
         std::vector<std::string> expected_commands_;
         std::deque<DeferredWrite> deferred_writes_;
         bool initialized_{};
