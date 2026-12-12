@@ -1,0 +1,68 @@
+{
+  "source_runs_sha256": "314a191be24432c0b43aab89534740315ad130e22a3ca328192ab42cf620649a",
+  "followup_ms": 3000,
+  "skipped": {
+    "no_actual_crash": 1,
+    "no_post_warmup_writes": 1
+  },
+  "suites": {
+    "random": {
+      "off": {
+        "runs": 99,
+        "tasks": 5147,
+        "ready": 5126,
+        "p50_ms": 160,
+        "p99_ms": 965,
+        "mean_total_waiting": 13.010877063751442,
+        "mean_node_waiting_range": 1.263891176730332
+      },
+      "probe": {
+        "runs": 99,
+        "tasks": 5147,
+        "ready": 5126,
+        "p50_ms": 160,
+        "p99_ms": 965,
+        "mean_total_waiting": 13.010877063751442,
+        "mean_node_waiting_range": 1.263891176730332
+      },
+      "biased": {
+        "runs": 99,
+        "tasks": 5147,
+        "ready": 5147,
+        "p50_ms": 160,
+        "p99_ms": 1200,
+        "mean_total_waiting": 13.010877063751442,
+        "mean_node_waiting_range": 1.263891176730332
+      }
+    },
+    "crash": {
+      "off": {
+        "runs": 19,
+        "tasks": 950,
+        "ready": 0,
+        "p50_ms": null,
+        "p99_ms": null,
+        "mean_total_waiting": 25.0,
+        "mean_node_waiting_range": 0.7450980392156863
+      },
+      "probe": {
+        "runs": 19,
+        "tasks": 950,
+        "ready": 0,
+        "p50_ms": null,
+        "p99_ms": null,
+        "mean_total_waiting": 25.0,
+        "mean_node_waiting_range": 0.7450980392156863
+      },
+      "biased": {
+        "runs": 19,
+        "tasks": 950,
+        "ready": 950,
+        "p50_ms": 659,
+        "p99_ms": 1126,
+        "mean_total_waiting": 25.0,
+        "mean_node_waiting_range": 0.7450980392156863
+      }
+    }
+  }
+}

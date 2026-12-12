@@ -51,6 +51,16 @@ namespace raftsim::scheduler {
                 return network_random_;
         }
 
+        void Scheduler::set_election_penalty(std::function<SimTime(int)> penalty)
+        {
+                election_penalty_ = std::move(penalty);
+        }
+
+        SimTime Scheduler::election_penalty(int node) const
+        {
+                return election_penalty_ ? election_penalty_(node) : SimTime{};
+        }
+
         void Scheduler::set_observer(ScheduleObserver* observer) noexcept
         {
                 observer_ = observer;

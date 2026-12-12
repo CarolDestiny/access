@@ -4,29 +4,13 @@
 #include "config.hpp"
 #include "request_vote_event.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <random>
 
 namespace raftsim::events {
-        namespace {
-                [[nodiscard]] bool schedule_election_timeout(ElectionTimeoutEvent const& event, NodeId node, std::uint64_t generation)
-                {
-                        if (node < 0 || static_cast<std::size_t>(node) >= event.nodes->size())
-                        {
-                                return false;
-                        }
-
-                        const auto derived_seed = event.seed + static_cast<std::uint64_t>(node) * 0x9E3779B97F4A7C15ULL + generation;
-                        std::mt19937_64 random{derived_seed};
-                        std::uniform_int_distribution<std::chrono::milliseconds::rep> distribution{event.election_timeout_min.count(), event.election_timeout_max.count()};
-                        const auto at = event.scheduler->now() + std::chrono::milliseconds{distribution(random)};
-                        auto next_event = std::make_unique<ElectionTimeoutEvent>(at, node, generation, *event.scheduler, *event.nodes, *event.network_name, event.election_timeout_min, event.election_timeout_max, event.seed);
-                        return event.scheduler->schedule(std::move(next_event));
-                }
-        }
-
         bool send_election_timeout(
                 scheduler::Scheduler& scheduler,
                 std::vector<NodeState>& nodes,
@@ -46,7 +30,19 @@ namespace raftsim::events {
                 const auto derived_seed = seed + static_cast<std::uint64_t>(node) * 0x9E3779B97F4A7C15ULL + generation;
                 std::mt19937_64 random{derived_seed};
                 std::uniform_int_distribution<std::chrono::milliseconds::rep> distribution{election_timeout_min.count(), election_timeout_max.count()};
-                const auto at = scheduler.now() + std::chrono::milliseconds{distribution(random)};
+                const auto jittered_timeout = std::chrono::milliseconds{distribution(random)};
+                const auto penalty = scheduler.election_penalty(node);
+                if (jittered_timeout > scheduler::SimTime::max() - scheduler.now())
+                {
+                        return false;
+                }
+                const auto base_at = scheduler.now() + jittered_timeout;
+                const auto at = base_at + std::min(penalty, scheduler::SimTime::max() - base_at);
+                if (scheduler.observer() && penalty.count() > 0)
+                {
+                        scheduler.note("election latency penalty: node=" + std::to_string(node) +
+                                " base_ms=" + std::to_string(jittered_timeout.count()) + " penalty_ms=" + std::to_string(penalty.count()));
+                }
                 auto event = std::make_unique<ElectionTimeoutEvent>(at, node, generation, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed);
                 return scheduler.schedule(std::move(event));
         }
@@ -95,7 +91,8 @@ namespace raftsim::events {
                 candidate.clear_votes();
                 candidate.record_vote(event->node);
                 candidate.increment_election_timer_generation();
-                if (!schedule_election_timeout(*event, event->node, candidate.election_timer_generation()))
+                if (!send_election_timeout(*event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min,
+                        event->election_timeout_max, event->seed, event->node, candidate.election_timer_generation()))
                 {
                         return false;
                 }

@@ -4,12 +4,15 @@
 #include "client_write_event.hpp"
 #include "config.hpp"
 #include "election_timeout_event.hpp"
+#include "latency_probe.hpp"
+#include "network_delay.hpp"
 #include "node_state.hpp"
 #include "raft_validator.hpp"
 #include "request_vote_event.hpp"
 #include "workload_write_event.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -75,6 +78,23 @@ namespace raftsim {
                 live_nodes_.resize(nodes_.size());
                 std::iota(live_nodes_.begin(), live_nodes_.end(), NodeId{0});
                 client_node_ = events::default_client_node;
+                probe_samples_.clear();
+                latency_scores_.clear();
+                initial_election_completed_ = false;
+                if (probes_enabled_)
+                {
+                        probe_random_.seed(seed_ ^ 0x5A17ACEDULL);
+                        probe_samples_.assign(nodes_.size(), std::vector<std::deque<ProbeSample>>(nodes_.size()));
+                        latency_scores_.resize(nodes_.size());
+                        if (latency_bias_)
+                        {
+                                scheduler_.set_election_penalty([this](NodeId node) { return election_penalty(node); });
+                        }
+                        if (!schedule_probe(scheduler::EventId::latency_probe_tick, 0, 0, scheduler_.now()))
+                        {
+                                return false;
+                        }
+                }
                 expected_commands_.clear();
                 deferred_writes_.clear();
                 if (!init_faults())
@@ -314,6 +334,7 @@ namespace raftsim {
                 if (client_node_ == id && !live_nodes_.empty())
                 {
                         client_node_ = live_nodes_.front();
+                        std::ranges::fill(latency_scores_, LatencyScore{});
                         if (event_observer_)
                         {
                                 scheduler_.note("client reattached to node " + std::to_string(client_node_));
@@ -439,6 +460,11 @@ namespace raftsim {
                         {
                                 result.reelection_time = scheduler_.now() - first_leader_crash_->at;
                         }
+                        if (latency_bias_ && !initial_election_completed_)
+                        {
+                                NodeId leader{};
+                                initial_election_completed_ = find_live_leader(leader);
+                        }
                         activate_commit_triggered_partitions();
                         const bool success = check_commit_triggered_crash();
                         end_event(*event, success, false);
@@ -553,6 +579,16 @@ namespace raftsim {
                                         &events::ClientWriteResponseEvent::server_id);
                         case scheduler::EventId::workload_write:
                                 return handle_workload_write(event);
+                        case scheduler::EventId::latency_probe_tick:
+                                return handle_probe(event);
+                        case scheduler::EventId::latency_probe_deadline:
+                                return deliver(&events::LatencyProbeEvent::to,
+                                        [this](const auto& probe) { return handle_probe(probe); });
+                        case scheduler::EventId::latency_probe_request:
+                        case scheduler::EventId::latency_probe_response:
+                                return deliver(&events::LatencyProbeEvent::to,
+                                        [this](const auto& probe) { return handle_probe(probe); },
+                                        &events::LatencyProbeEvent::from);
                 }
 
                 std::cerr << "Unknown event id\n";
@@ -687,6 +723,196 @@ namespace raftsim {
                         deferred_writes_.pop_front();
                 }
                 return true;
+        }
+
+        void Simulator::set_latency_probes(bool enabled, bool bias) noexcept
+        {
+                probes_enabled_ = enabled;
+                latency_bias_ = enabled && bias;
+        }
+
+        bool Simulator::schedule_probe(scheduler::EventId kind, NodeId from, NodeId to, scheduler::SimTime sent_at)
+        {
+                const auto now = scheduler_.now();
+                constexpr auto deadline = std::chrono::milliseconds{400};
+                auto delay = kind == scheduler::EventId::latency_probe_deadline ? deadline : sent_at - now;
+                if ((kind == scheduler::EventId::latency_probe_request || kind == scheduler::EventId::latency_probe_response) &&
+                        !network_delay::delivery_delay(network_name_, from, to, probe_random_, delay))
+                {
+                        return false;
+                }
+                // Probe traffic after the horizon has no effect on the experiment.
+                if (delay >= max_time_ - now)
+                {
+                        return true;
+                }
+                return scheduler_.schedule(std::make_unique<events::LatencyProbeEvent>(kind, now + delay, from, to, sent_at));
+        }
+
+        bool Simulator::handle_probe(const scheduler::Event& event)
+        {
+                using scheduler::EventId;
+                using namespace std::chrono_literals;
+                constexpr auto period = 100ms;
+                constexpr auto deadline = 400ms;
+                const auto* probe = dynamic_cast<const events::LatencyProbeEvent*>(&event);
+                if (!probes_enabled_ || !probe)
+                {
+                        return false;
+                }
+                const auto now = scheduler_.now();
+                if (event.id == EventId::latency_probe_tick)
+                {
+                        for (const auto from : live_nodes_)
+                        {
+                                if (!schedule_probe(EventId::latency_probe_deadline, from, from, now))
+                                {
+                                        return false;
+                                }
+                                for (NodeId to = 0; to < static_cast<NodeId>(nodes_.size()); ++to)
+                                {
+                                        if (from != to && !schedule_probe(EventId::latency_probe_request, from, to, now))
+                                        {
+                                                return false;
+                                        }
+                                }
+                        }
+                        return max_time_ - now <= period || schedule_probe(EventId::latency_probe_tick, 0, 0, now + period);
+                }
+                if (event.id == EventId::latency_probe_request)
+                {
+                        return schedule_probe(EventId::latency_probe_response, probe->to, probe->from, probe->sent_at);
+                }
+                if (event.id == EventId::latency_probe_deadline)
+                {
+                        finish_probe_round(probe->to, probe->sent_at);
+                        return true;
+                }
+                const auto rtt = now - probe->sent_at;
+                auto& samples = probe_samples_[static_cast<std::size_t>(probe->to)][static_cast<std::size_t>(probe->from)];
+                const auto& last_round = latency_scores_[static_cast<std::size_t>(probe->to)].last_round;
+                if (rtt >= deadline || (last_round && probe->sent_at <= *last_round) ||
+                        std::ranges::any_of(samples, [probe](const ProbeSample& sample) { return sample.sent_at == probe->sent_at; }))
+                {
+                        scheduler_.note("probe ignored: late or out-of-order response");
+                        return true;
+                }
+                std::erase_if(samples, [now, deadline](const ProbeSample& sample) {
+                        return now - sample.received_at > deadline;
+                });
+                const auto position = std::ranges::lower_bound(samples, probe->sent_at, {}, &ProbeSample::sent_at);
+                samples.insert(position, {probe->sent_at, now, static_cast<double>(rtt.count())});
+                if (event_observer_)
+                {
+                        double rms{};
+                        (void)probe_rms(probe->to, probe->from, probe->sent_at, rms);
+                        scheduler_.note("probe sample: node=" + std::to_string(probe->to) + " peer=" + std::to_string(probe->from) +
+                                " rtt_ms=" + std::to_string(rtt.count()) + " rms_ms=" + std::to_string(rms));
+                }
+                const auto& peers = probe_samples_[static_cast<std::size_t>(probe->to)];
+                for (NodeId peer = 0; peer < static_cast<NodeId>(nodes_.size()); ++peer)
+                {
+                        if (peer != probe->to && std::ranges::none_of(peers[static_cast<std::size_t>(peer)],
+                                [probe](const ProbeSample& sample) { return sample.sent_at == probe->sent_at; }))
+                        {
+                                return true; // Reuse the published score while this round is pending.
+                        }
+                }
+                finish_probe_round(probe->to, probe->sent_at);
+                return true;
+        }
+
+        void Simulator::finish_probe_round(NodeId node, scheduler::SimTime sent_at)
+        {
+                auto& score = latency_scores_[static_cast<std::size_t>(node)];
+                if (score.last_round && sent_at <= *score.last_round)
+                {
+                        return;
+                }
+                const auto previous = score.value;
+                score.last_round = sent_at;
+                double raw{};
+                if (!raw_latency_score(node, sent_at, raw))
+                {
+                        score.value = 0;
+                        if (event_observer_)
+                        {
+                                scheduler_.note("latency score reset: node=" + std::to_string(node) + " round_ms=" +
+                                        std::to_string(sent_at.count()) + " missing required RTT at deadline");
+                        }
+                        return;
+                }
+                score.value = 0.4 * previous + 0.6 * raw;
+                if (event_observer_)
+                {
+                        scheduler_.note("latency score: node=" + std::to_string(node) + " raw_ms=" + std::to_string(raw) +
+                                " previous_ms=" + std::to_string(previous) + " score_ms=" + std::to_string(score.value) +
+                                " round_ms=" + std::to_string(sent_at.count()));
+                }
+        }
+
+        bool Simulator::probe_rms(NodeId node, NodeId peer, scheduler::SimTime round, double& out) const noexcept
+        {
+                using namespace std::chrono_literals;
+                double squares = 0;
+                std::size_t count = 0;
+                const auto& samples = probe_samples_[static_cast<std::size_t>(node)][static_cast<std::size_t>(peer)];
+                if (std::ranges::none_of(samples, [round](const ProbeSample& sample) { return sample.sent_at == round; }))
+                {
+                        return false;
+                }
+                for (auto it = samples.rbegin(); it != samples.rend() && count < 4; ++it)
+                {
+                        if (it->sent_at <= round && scheduler_.now() - it->received_at <= 400ms)
+                        {
+                                squares += it->rtt_ms * it->rtt_ms;
+                                ++count;
+                        }
+                }
+                if (count == 0)
+                {
+                        return false;
+                }
+                out = std::sqrt(squares / static_cast<double>(count));
+                return true;
+        }
+
+        bool Simulator::raw_latency_score(NodeId node, scheduler::SimTime round, double& out) const
+        {
+                double access = 0;
+                if (node != client_node_ && !probe_rms(node, client_node_, round, access))
+                {
+                        return false;
+                }
+                std::vector<double> rtts;
+                for (NodeId peer = 0; peer < static_cast<NodeId>(nodes_.size()); ++peer)
+                {
+                        double rms{};
+                        if (peer != node && probe_rms(node, peer, round, rms))
+                        {
+                                rtts.push_back(rms);
+                        }
+                }
+                const auto confirmations = nodes_.size() / 2;
+                if (rtts.size() < confirmations || confirmations == 0)
+                {
+                        return false;
+                }
+                std::ranges::sort(rtts);
+                out = access + rtts[confirmations - 1];
+                return true;
+        }
+
+        scheduler::SimTime Simulator::election_penalty(NodeId node) const
+        {
+                using namespace std::chrono_literals;
+                constexpr auto max_penalty = 100ms;
+                if (!initial_election_completed_)
+                {
+                        return {};
+                }
+                const auto score = latency_scores_[static_cast<std::size_t>(node)].value;
+                return scheduler::SimTime{static_cast<scheduler::SimTime::rep>(std::min(score, static_cast<double>(max_penalty.count())))};
         }
 
         bool Simulator::handle_stop(const scheduler::Event& event) const noexcept

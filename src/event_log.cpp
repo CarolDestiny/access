@@ -3,6 +3,7 @@
 #include "append_entries_event.hpp"
 #include "client_write_event.hpp"
 #include "election_timeout_event.hpp"
+#include "latency_probe.hpp"
 #include "request_vote_event.hpp"
 #include "workload_write_event.hpp"
 
@@ -155,6 +156,25 @@ namespace raftsim {
                 if (const auto* value = dynamic_cast<const events::ElectionTimeoutEvent*>(&event))
                 {
                         description << "ElectionTimeout node=" << value->node << " generation=" << value->generation;
+                }
+                else if (const auto* value = dynamic_cast<const events::LatencyProbeEvent*>(&event))
+                {
+                        using scheduler::EventId;
+                        if (event.id == EventId::latency_probe_tick)
+                        {
+                                description << "LatencyProbeTick";
+                        }
+                        else if (event.id == EventId::latency_probe_deadline)
+                        {
+                                description << "LatencyProbeDeadline node=" << value->to
+                                            << " sent_at=" << value->sent_at.count() << "ms";
+                        }
+                        else
+                        {
+                                description << (event.id == EventId::latency_probe_request ? "LatencyProbeRequest" : "LatencyProbeResponse")
+                                            << " from=" << value->from << " to=" << value->to
+                                            << " sent_at=" << value->sent_at.count() << "ms";
+                        }
                 }
                 else if (const auto* value = dynamic_cast<const events::RequestVoteRequestEvent*>(&event))
                 {

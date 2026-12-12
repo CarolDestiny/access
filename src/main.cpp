@@ -53,6 +53,7 @@ namespace {
                              "  -c, --config <path>  Read this configuration (default: ./scenarios.json).\n"
                              "  --scenario <name>    Run only this scenario; do not write result.json.\n"
                              "  --event-log <path>   Write the selected run's detailed event log. Requires --scenario.\n"
+                             "  --latency-election <off|probe|biased>  Experimental probe mode. Requires --scenario.\n"
                              "  -h, --help           Show this help without running the simulation.\n\n"
                              "Exit status: 0 if all selected checks pass; 1 on failed checks or errors.\n"
                              "A completed baseline still writes its results when checks fail.\n"
@@ -72,10 +73,12 @@ namespace {
                         (run.name != "network_partition" || run.result.logs_consistent_after_heal);
         }
 
-        [[nodiscard]] bool run_scenario(ScenarioRun& run, raftsim::EventLog* event_log = nullptr)
+        [[nodiscard]] bool run_scenario(ScenarioRun& run, raftsim::EventLog* event_log = nullptr,
+                std::string_view latency_election = "off")
         {
                 raftsim::Simulator simulator;
                 simulator.set_event_observer(event_log);
+                simulator.set_latency_probes(latency_election != "off", latency_election == "biased");
                 if (!simulator.init(run.name))
                 {
                         std::cerr << "Failed to initialize scenario: " << run.name << '\n';
@@ -190,7 +193,7 @@ namespace {
                 return true;
         }
 
-        int run_selected(std::string_view selected, std::string_view event_log_path)
+        int run_selected(std::string_view selected, std::string_view event_log_path, std::string_view latency_election)
         {
                 if (!selected.empty())
                 {
@@ -224,7 +227,7 @@ namespace {
                                 }
                                 event_log.emplace(log_output);
                         }
-                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr);
+                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr, latency_election);
                         if (event_log)
                         {
                                 log_output.close();
@@ -290,6 +293,8 @@ int main(int argc, char* argv[])
         std::string_view config_path = "scenarios.json";
         std::string_view selected;
         std::string_view event_log_path;
+        std::string_view latency_election = "off";
+        bool latency_option = false;
         for (int i = 1; i < argc; ++i)
         {
                 const std::string_view arg = argv[i];
@@ -300,7 +305,8 @@ int main(int argc, char* argv[])
                 }
                 const bool config = arg == "-c" || arg == "--config";
                 const bool log = arg == "--event-log";
-                if (!config && !log && arg != "--scenario")
+                const bool latency = arg == "--latency-election";
+                if (!config && !log && !latency && arg != "--scenario")
                 {
                         std::cerr << "Unknown argument: " << arg << " (see --help)\n";
                         return 1;
@@ -308,10 +314,16 @@ int main(int argc, char* argv[])
                 const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
                 if (value.empty() || value.starts_with('-'))
                 {
-                        std::cerr << arg << (config || log ? " requires a file path\n" : " requires a scenario name\n");
+                        std::cerr << arg << (config || log ? " requires a file path\n" : latency ? " requires off, probe or biased\n" : " requires a scenario name\n");
                         return 1;
                 }
-                (config ? config_path : log ? event_log_path : selected) = value;
+                if (latency && value != "off" && value != "probe" && value != "biased")
+                {
+                        std::cerr << "--latency-election requires off, probe or biased\n";
+                        return 1;
+                }
+                (config ? config_path : log ? event_log_path : latency ? latency_election : selected) = value;
+                latency_option = latency_option || latency;
                 ++i;
         }
 
@@ -320,11 +332,16 @@ int main(int argc, char* argv[])
                 std::cerr << "--event-log requires --scenario\n";
                 return 1;
         }
+        if (latency_option && selected.empty())
+        {
+                std::cerr << "--latency-election requires --scenario\n";
+                return 1;
+        }
         if (!raftsim::config::onload({.path = std::string{config_path}}))
         {
                 return 1;
         }
-        const auto status = run_selected(selected, event_log_path);
+        const auto status = run_selected(selected, event_log_path, latency_election);
         (void)raftsim::config::unload();
         return status;
 }

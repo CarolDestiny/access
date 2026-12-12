@@ -1,0 +1,136 @@
+{
+  "exe_sha256": "96d94dd80bdacd111a14623d48d7b5289c38cbeef3c80c3081ec71973933ef70",
+  "manifest_sha256": "0949caa82b14e05010d9a3aa746a9c3038487c14c640190be50f9502cddafdb6",
+  "scenarios_sha256": "b74f511f428d387eecb66769e97a67d292a5f340799083316ed5893d4089af63",
+  "random": {
+    "off": {
+      "runs": 100,
+      "safety_passes": 100,
+      "all_writes_passes": 98,
+      "committed_writes": 9933,
+      "first_election_ms": {
+        "p50": 318,
+        "p95": 778
+      },
+      "first_election_missing": 0,
+      "attempts": 476,
+      "elections": 111,
+      "penalties": 0,
+      "processed_probe_packets": 0,
+      "local_writes": 9933,
+      "ingress_to_local_commit_ms": {
+        "p50": 218,
+        "p95": 826
+      },
+      "mean_waiting_first_second": 25.88319
+    },
+    "probe": {
+      "runs": 100,
+      "safety_passes": 100,
+      "all_writes_passes": 98,
+      "committed_writes": 9933,
+      "first_election_ms": {
+        "p50": 318,
+        "p95": 778
+      },
+      "first_election_missing": 0,
+      "attempts": 476,
+      "elections": 111,
+      "penalties": 0,
+      "processed_probe_packets": 398103,
+      "local_writes": 9933,
+      "ingress_to_local_commit_ms": {
+        "p50": 218,
+        "p95": 826
+      },
+      "mean_waiting_first_second": 25.88319
+    },
+    "biased": {
+      "runs": 100,
+      "safety_passes": 100,
+      "all_writes_passes": 100,
+      "committed_writes": 10000,
+      "first_election_ms": {
+        "p50": 318,
+        "p95": 978
+      },
+      "first_election_missing": 0,
+      "attempts": 450,
+      "elections": 103,
+      "penalties": 207413,
+      "processed_probe_packets": 398103,
+      "local_writes": 10000,
+      "ingress_to_local_commit_ms": {
+        "p50": 243,
+        "p95": 1035
+      },
+      "mean_waiting_first_second": 27.52853
+    }
+  },
+  "crash": {
+    "off": {
+      "runs": 20,
+      "safety_passes": 19,
+      "all_writes_passes": 1,
+      "committed_writes": 1014,
+      "first_election_ms": {
+        "p50": 197,
+        "p95": 261
+      },
+      "first_election_missing": 0,
+      "attempts": 1607,
+      "elections": 67,
+      "penalties": 0,
+      "processed_probe_packets": 0,
+      "crashes": 19,
+      "recovered": 18,
+      "recovery_ms": {
+        "p50": 1801,
+        "p95": 8193
+      }
+    },
+    "probe": {
+      "runs": 20,
+      "safety_passes": 19,
+      "all_writes_passes": 1,
+      "committed_writes": 1014,
+      "first_election_ms": {
+        "p50": 197,
+        "p95": 261
+      },
+      "first_election_missing": 0,
+      "attempts": 1607,
+      "elections": 67,
+      "penalties": 0,
+      "processed_probe_packets": 57772,
+      "crashes": 19,
+      "recovered": 18,
+      "recovery_ms": {
+        "p50": 1801,
+        "p95": 8193
+      }
+    },
+    "biased": {
+      "runs": 20,
+      "safety_passes": 20,
+      "all_writes_passes": 19,
+      "committed_writes": 1956,
+      "first_election_ms": {
+        "p50": 197,
+        "p95": 261
+      },
+      "first_election_missing": 0,
+      "attempts": 80,
+      "elections": 41,
+      "penalties": 24742,
+      "processed_probe_packets": 57772,
+      "crashes": 19,
+      "recovered": 19,
+      "recovery_ms": {
+        "p50": 602,
+        "p95": 769
+      }
+    }
+  },
+  "off_probe_matching_raft_trajectories": 120
+}

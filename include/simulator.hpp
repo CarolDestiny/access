@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,8 @@ public:
         [[nodiscard]] bool exec(RaftValidationResult& out);
         [[nodiscard]] bool exec(SimulationResult& out);
         void set_event_observer(scheduler::ScheduleObserver* observer) noexcept;
+        // Probes are off by default; bias is meaningful only with probes enabled.
+        void set_latency_probes(bool enabled, bool bias) noexcept;
 
 private:
         friend struct SimulatorTestAccess;
@@ -59,6 +62,30 @@ private:
         [[nodiscard]] bool handle_client_write_response(const scheduler::Event& event);
         [[nodiscard]] bool handle_workload_write(const scheduler::Event& event);
         [[nodiscard]] bool retry_deferred_writes(NodeId leader_id, std::uint64_t term);
+        [[nodiscard]] bool schedule_probe(scheduler::EventId kind, NodeId from, NodeId to, scheduler::SimTime sent_at);
+        [[nodiscard]] bool handle_probe(const scheduler::Event& event);
+        void finish_probe_round(NodeId node, scheduler::SimTime sent_at);
+        [[nodiscard]] bool probe_rms(NodeId node, NodeId peer, scheduler::SimTime round, double& out) const noexcept;
+        [[nodiscard]] bool raw_latency_score(NodeId node, scheduler::SimTime round, double& out) const;
+        [[nodiscard]] scheduler::SimTime election_penalty(NodeId node) const;
+
+        struct ProbeSample {
+                scheduler::SimTime sent_at;
+                scheduler::SimTime received_at;
+                double rtt_ms;
+        };
+
+        struct LatencyScore {
+                std::optional<scheduler::SimTime> last_round;
+                double value{};
+        };
+
+        bool probes_enabled_{};
+        bool latency_bias_{};
+        std::mt19937_64 probe_random_;
+        std::vector<std::vector<std::deque<ProbeSample>>> probe_samples_;
+        std::vector<LatencyScore> latency_scores_;
+        bool initial_election_completed_{};
 
         struct CommitTriggeredCrash {
                 std::uint64_t threshold;

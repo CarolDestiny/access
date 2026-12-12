@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -36,7 +37,11 @@ enum class raftsim::scheduler::EventId : std::uint32_t
         workload_write = 8,
         client_write_response = 9,
         leader_crash = 10,
-        node_crash = 11
+        node_crash = 11,
+        latency_probe_tick,
+        latency_probe_request,
+        latency_probe_response,
+        latency_probe_deadline
 };
 
 struct raftsim::scheduler::Event {
@@ -99,6 +104,8 @@ public:
         [[nodiscard]] bool pop_next(EventPtr& out) noexcept;
         [[nodiscard]] SimTime now() const noexcept;
         [[nodiscard]] std::mt19937_64& network_random() noexcept;
+        void set_election_penalty(std::function<SimTime(int)> penalty);
+        [[nodiscard]] SimTime election_penalty(int node) const;
         void set_observer(ScheduleObserver* observer) noexcept;
         [[nodiscard]] ScheduleObserver* observer() const noexcept;
         void note(std::string_view detail) const;
@@ -114,6 +121,7 @@ private:
         std::uint64_t next_sequence_{};
         std::vector<EventPtr> events_;
         std::mt19937_64 network_random_;
+        std::function<SimTime(int)> election_penalty_;
         ScheduleObserver* observer_{};
         std::optional<std::uint64_t> last_popped_sequence_;
 };
