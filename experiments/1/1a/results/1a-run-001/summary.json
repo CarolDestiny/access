@@ -1,0 +1,128 @@
+{
+  "normal_writes": {
+    "planned": 1000,
+    "statuses": {
+      "ok": 1000
+    },
+    "first_elected": 1000,
+    "no_leader_by_cutoff": 0,
+    "node_counts": {
+      "2": 191,
+      "4": 191,
+      "3": 212,
+      "0": 195,
+      "1": 211
+    },
+    "mean_ratio": {
+      "min": 1.0,
+      "p50": 1.0,
+      "p95": 1.0,
+      "max": 1.0
+    },
+    "quorum_ratio": {
+      "min": 1.0,
+      "p50": 1.0,
+      "p95": 1.0,
+      "max": 1.0
+    },
+    "first_election_ms": {
+      "min": 157,
+      "p50": 177,
+      "p95": 226,
+      "max": 423
+    },
+    "mean_ratio_at_least_1_5": 0,
+    "mean_ratio_at_least_1_5_share": 0.0,
+    "mean_ratio_at_least_2": 0,
+    "topologies_with_high_cost": 0,
+    "unique_worst": 0,
+    "tied_worst": 0,
+    "highest_mean_cost_case": {
+      "config": "t10001-r1.json",
+      "topology_seed": 10001,
+      "raft_seed": 1,
+      "scenario": "normal_writes",
+      "log": "logs/t10001-r1-normal_writes.log",
+      "exit_code": 0,
+      "status": "ok",
+      "validation": "passed",
+      "committed_entries": 100,
+      "leader": 2,
+      "term": 1,
+      "first_election_ms": 165,
+      "mean_rtt_ms": 10,
+      "quorum_rtt_ms": 10,
+      "mean_ratio": 1.0,
+      "quorum_ratio": 1.0,
+      "mean_cost_class": "other",
+      "detail": ""
+    }
+  },
+  "heterogeneous_writes": {
+    "planned": 1000,
+    "statuses": {
+      "ok": 955,
+      "validation_failed": 45
+    },
+    "first_elected": 1000,
+    "no_leader_by_cutoff": 0,
+    "node_counts": {
+      "2": 199,
+      "3": 227,
+      "4": 191,
+      "1": 199,
+      "0": 184
+    },
+    "mean_ratio": {
+      "min": 1.0,
+      "p50": 1.213235294117647,
+      "p95": 2.0545454545454547,
+      "max": 5.425531914893617
+    },
+    "quorum_ratio": {
+      "min": 1.0,
+      "p50": 1.25,
+      "p95": 4.0,
+      "max": 10.142857142857142
+    },
+    "first_election_ms": {
+      "min": 163,
+      "p50": 299,
+      "p95": 757,
+      "max": 1833
+    },
+    "mean_ratio_at_least_1_5": 263,
+    "mean_ratio_at_least_1_5_share": 0.263,
+    "mean_ratio_at_least_2": 73,
+    "topologies_with_high_cost": 63,
+    "unique_worst": 113,
+    "tied_worst": 0,
+    "highest_mean_cost_case": {
+      "config": "t10065-r647.json",
+      "topology_seed": 10065,
+      "raft_seed": 647,
+      "scenario": "heterogeneous_writes",
+      "log": "logs/t10065-r647-heterogeneous_writes.log",
+      "exit_code": 0,
+      "status": "ok",
+      "validation": "passed",
+      "committed_entries": 100,
+      "leader": 1,
+      "term": 1,
+      "first_election_ms": 254,
+      "mean_rtt_ms": 127.5,
+      "quorum_rtt_ms": 46,
+      "mean_ratio": 5.425531914893617,
+      "quorum_ratio": 2.3,
+      "mean_cost_class": "unique_worst",
+      "detail": ""
+    }
+  },
+  "uniform_random_node_high_cost_share": 0.366,
+  "provenance": {
+    "manifest_sha256": "0949caa82b14e05010d9a3aa746a9c3038487c14c640190be50f9502cddafdb6",
+    "executable_sha256": "364286edd52598eb03a443e9ca6b486584124f778d5b06b5a6699018f23674c8",
+    "python": "3.14.7",
+    "platform": "Windows-11-10.0.26300-SP0"
+  }
+}
