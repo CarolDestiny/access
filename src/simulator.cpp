@@ -65,6 +65,12 @@ namespace raftsim {
                 election_timeout_max_ = election_timeout_max;
                 seed_ = seed;
                 scheduler_ = scheduler::Scheduler{seed_};
+                scheduler_.set_observer(event_observer_);
+                if (event_observer_)
+                {
+                        scheduler_.note("scenario=" + scenario_name_ + " network=" + network_name_ +
+                                " seed=" + std::to_string(seed_) + " max_time=" + std::to_string(max_time_.count()) + "ms");
+                }
                 nodes_.assign(static_cast<std::size_t>(node_count), NodeState{});
                 live_nodes_.resize(nodes_.size());
                 std::iota(live_nodes_.begin(), live_nodes_.end(), NodeId{0});
@@ -196,6 +202,11 @@ namespace raftsim {
                 {
                         partition.second_group[static_cast<std::size_t>(node)] = true;
                 }
+                if (event_observer_ && partition.start)
+                {
+                        scheduler_.note("configured partition start=" + std::to_string(partition.start->count()) +
+                                "ms duration=" + std::to_string(partition.duration.count()) + "ms");
+                }
                 partitions_.push_back(std::move(partition));
                 return true;
         }
@@ -216,6 +227,10 @@ namespace raftsim {
                         if (reached_threshold)
                         {
                                 partition.start = scheduler_.now();
+                                if (event_observer_)
+                                {
+                                        scheduler_.note("partition activated at " + std::to_string(scheduler_.now().count()) + "ms after committed index " + std::to_string(partition.after_committed_writes));
+                                }
                         }
                 }
         }
@@ -272,12 +287,25 @@ namespace raftsim {
                 }
                 if (!is_live(id))
                 {
+                        if (event_observer_)
+                        {
+                                scheduler_.note("skipped crash: node " + std::to_string(id) + " already crashed");
+                        }
                         return true;
                 }
                 const auto& node = nodes_[static_cast<std::size_t>(id)];
                 const bool leader = node.role() == NodeRole::leader;
-                std::cerr << '[' << scheduler_.now().count() << " ms] " << (leader ? "Leader " : "Node ") << id
-                          << " crashed in term " << node.current_term() << " at commit index " << node.commit_index() << '\n';
+                if (!event_observer_)
+                {
+                        std::cerr << '[' << scheduler_.now().count() << " ms] " << (leader ? "Leader " : "Node ") << id
+                                  << " crashed in term " << node.current_term() << " at commit index " << node.commit_index() << '\n';
+                }
+                else
+                {
+                        scheduler_.note(std::string{leader ? "leader " : "node "} + std::to_string(id) +
+                        " crashed in term " + std::to_string(node.current_term()) +
+                                " at commit index " + std::to_string(node.commit_index()));
+                }
                 if (leader && !first_leader_crash_)
                 {
                         first_leader_crash_ = LeaderCrash{scheduler_.now(), node.current_term()};
@@ -286,6 +314,10 @@ namespace raftsim {
                 if (client_node_ == id && !live_nodes_.empty())
                 {
                         client_node_ = live_nodes_.front();
+                        if (event_observer_)
+                        {
+                                scheduler_.note("client reattached to node " + std::to_string(client_node_));
+                        }
                 }
                 return true;
         }
@@ -314,6 +346,11 @@ namespace raftsim {
                 return true;
         }
 
+        void Simulator::set_event_observer(scheduler::ScheduleObserver* observer) noexcept
+        {
+                event_observer_ = observer;
+        }
+
         bool Simulator::exec(RaftValidationResult& out)
         {
                 SimulationResult result;
@@ -332,21 +369,45 @@ namespace raftsim {
                         return false;
                 }
                 initialized_ = false;
+                scheduler_.set_observer(event_observer_);
                 RaftValidator validator;
                 SimulationResult result;
+                const auto finish = [this](std::string_view outcome)
+                {
+                        if (event_observer_)
+                        {
+                                event_observer_->finish(outcome);
+                        }
+                };
+                const auto end_event = [this](const scheduler::Event& event, bool success, bool stopped)
+                {
+                        if (event_observer_)
+                        {
+                                event_observer_->end_event(event, success, stopped, nodes_);
+                        }
+                };
+                std::uint64_t handled{};
 
                 scheduler::EventPtr event;
                 while (scheduler_.pop_next(event))
                 {
+                        if (event_observer_)
+                        {
+                                event_observer_->begin_event(*event, ++handled, nodes_);
+                        }
                         bool stop{};
                         if (!dispatch(*event, stop) || !validator.observe(nodes_))
                         {
+                                end_event(*event, false, false);
+                                finish("failed");
                                 return false;
                         }
                         if (stop)
                         {
                                 if (!validator.validate(nodes_, live_nodes_, expected_commands_, result.validation))
                                 {
+                                        end_event(*event, false, true);
+                                        finish("validation_failed");
                                         return false;
                                 }
                                 const auto now = scheduler_.now();
@@ -357,6 +418,16 @@ namespace raftsim {
                                                         now - *partition.start >= partition.duration;
                                         }) && result.validation.live_committed_logs_consistent;
                                 out = result;
+                                if (event_observer_)
+                                {
+                                        event_observer_->note("validation: election_safety=" + std::string{result.validation.election_safety_passed ? "passed" : "failed"} +
+                                                " committed_log_consistency=" + (result.validation.committed_log_consistency_passed ? "passed" : "failed") +
+                                                " majority_replication=" + (result.validation.majority_replication_passed ? "passed" : "failed") +
+                                                " expected_writes=" + (result.validation.expected_writes_passed ? "passed" : "failed") +
+                                                " committed_entries=" + std::to_string(result.validation.committed_entries));
+                                }
+                                end_event(*event, true, true);
+                                finish("completed");
                                 return true;
                         }
                         if (first_leader_crash_ && !result.reelection_time &&
@@ -369,12 +440,16 @@ namespace raftsim {
                                 result.reelection_time = scheduler_.now() - first_leader_crash_->at;
                         }
                         activate_commit_triggered_partitions();
-                        if (!check_commit_triggered_crash())
+                        const bool success = check_commit_triggered_crash();
+                        end_event(*event, success, false);
+                        if (!success)
                         {
+                                finish("failed");
                                 return false;
                         }
                 }
 
+                finish("queue_exhausted");
                 std::cerr << "Event queue became empty before the stop event\n";
                 return false;
         }
@@ -395,7 +470,23 @@ namespace raftsim {
                         {
                                 return false;
                         }
-                        return !is_live(node) || (sender && is_partitioned(message->*sender, node)) || handler(event);
+                        if (!is_live(node))
+                        {
+                                if (event_observer_)
+                                {
+                                        scheduler_.note("dropped: recipient node " + std::to_string(node) + " is crashed");
+                                }
+                                return true;
+                        }
+                        if (sender && is_partitioned(message->*sender, node))
+                        {
+                                if (event_observer_)
+                                {
+                                        scheduler_.note("dropped: link " + std::to_string(message->*sender) + "->" + std::to_string(node) + " is partitioned");
+                                }
+                                return true;
+                        }
+                        return handler(event);
                 };
                 switch (event.id)
                 {
@@ -405,8 +496,16 @@ namespace raftsim {
                         case scheduler::EventId::leader_crash:
                         {
                                 NodeId leader{};
-                                return dynamic_cast<const LeaderCrashEvent*>(&event) &&
-                                        (!find_live_leader(leader) || crash_leader());
+                                if (!dynamic_cast<const LeaderCrashEvent*>(&event))
+                                {
+                                        return false;
+                                }
+                                if (!find_live_leader(leader))
+                                {
+                                        scheduler_.note("skipped crash: no live Leader");
+                                        return true;
+                                }
+                                return crash_leader();
                         }
                         case scheduler::EventId::node_crash:
                         {
@@ -438,10 +537,12 @@ namespace raftsim {
                                 {
                                         return false;
                                 }
-                                if (!is_live(write->target_id) || is_partitioned(write->client_node, write->target_id))
+                                const bool target_crashed = !is_live(write->target_id);
+                                if (target_crashed || is_partitioned(write->client_node, write->target_id))
                                 {
                                         // The request never reached the server, so it is safe to retry.
                                         deferred_writes_.push_back({write->request_id, write->command});
+                                        scheduler_.note(target_crashed ? "queued: recipient crashed before delivery" : "queued: client link partitioned before delivery");
                                         return true;
                                 }
                                 return events::handle_client_write(event);
@@ -506,6 +607,7 @@ namespace raftsim {
                                 return false;
                         }
                         deferred_writes_.push_back({response.request_id, redirect->command});
+                        scheduler_.note("queued: redirected Leader is unreachable");
                         return true;
                 }
                 if (!events::handle_client_write_response(event))
@@ -517,6 +619,7 @@ namespace raftsim {
                 if (response.client_node == client_node_ && reason && (*reason == events::ClientWriteFailure::leader_unknown || *reason == events::ClientWriteFailure::stale_redirect) && !response.retry_command.empty())
                 {
                         deferred_writes_.push_back({response.request_id, response.retry_command});
+                        scheduler_.note("queued for retry after client response");
                 }
                 return true;
         }
@@ -530,6 +633,7 @@ namespace raftsim {
                 }
                 if (live_nodes_.empty())
                 {
+                        scheduler_.note("workload request dropped: no live nodes");
                         return true;
                 }
                 if (write->target != events::WorkloadTarget::current_leader)
@@ -552,6 +656,10 @@ namespace raftsim {
                         }
                 }
                 deferred_writes_.push_back({write->request_id, write->command});
+                if (event_observer_)
+                {
+                        scheduler_.note("request " + std::to_string(write->request_id) + " appended to deferred FIFO; queued=" + std::to_string(deferred_writes_.size()));
+                }
                 return true;
         }
 
@@ -561,6 +669,7 @@ namespace raftsim {
                 if (!is_live(leader_id) || is_partitioned(client_node_, leader_id) ||
                         leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
+                        scheduler_.note("deferred writes remain queued: leader unavailable or client link partitioned");
                         return true;
                 }
 
@@ -570,6 +679,10 @@ namespace raftsim {
                         if (!events::send_client_write(scheduler_, nodes_, network_name_, election_timeout_min_, election_timeout_max_, seed_, leader_id, write.request_id, write.command, client_node_, term))
                         {
                                 return false;
+                        }
+                        if (event_observer_)
+                        {
+                                scheduler_.note("retry deferred request " + std::to_string(write.request_id) + " to leader " + std::to_string(leader_id) + " in term " + std::to_string(term));
                         }
                         deferred_writes_.pop_front();
                 }

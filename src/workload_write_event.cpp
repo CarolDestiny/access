@@ -104,6 +104,11 @@ namespace raftsim::events {
                 const auto target = candidates[choose(random)];
                 if (target == client_node)
                 {
+                        if (event->scheduler->observer())
+                        {
+                                event->scheduler->note("local ClientWrite request=" + std::to_string(event->request_id) +
+                                        " target=" + std::to_string(target) + " executed inline");
+                        }
                         ClientWriteEvent request{event->scheduler->now(), target, event->request_id, event->command, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed, client_node};
                         return handle_client_write(request);
                 }

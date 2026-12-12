@@ -3,8 +3,11 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <random>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace raftsim {
@@ -16,6 +19,7 @@ namespace raftsim::scheduler {
         enum class EventId : std::uint32_t;
         struct Event;
         using EventPtr = std::unique_ptr<Event>;
+        class ScheduleObserver;
         class Scheduler;
 }
 
@@ -69,6 +73,19 @@ struct raftsim::scheduler::Event {
         std::chrono::milliseconds election_timeout_min{};
         std::chrono::milliseconds election_timeout_max{};
         std::uint64_t seed{};
+        std::uint64_t sequence{};
+        std::optional<std::uint64_t> parent_sequence;
+        SimTime enqueued_at{};
+};
+
+class raftsim::scheduler::ScheduleObserver {
+public:
+        virtual ~ScheduleObserver() = default;
+        virtual void scheduled(const Event& event) = 0;
+        virtual void begin_event(const Event& event, std::uint64_t handled, std::span<const NodeState> nodes) = 0;
+        virtual void note(std::string_view detail) = 0;
+        virtual void end_event(const Event& event, bool success, bool stopped, std::span<const NodeState> nodes) = 0;
+        virtual void finish(std::string_view outcome) = 0;
 };
 
 class raftsim::scheduler::Scheduler {
@@ -82,22 +99,21 @@ public:
         [[nodiscard]] bool pop_next(EventPtr& out) noexcept;
         [[nodiscard]] SimTime now() const noexcept;
         [[nodiscard]] std::mt19937_64& network_random() noexcept;
+        void set_observer(ScheduleObserver* observer) noexcept;
+        [[nodiscard]] ScheduleObserver* observer() const noexcept;
+        void note(std::string_view detail) const;
 
 private:
-        struct QueuedEvent;
         struct LaterEvent;
 
-        struct QueuedEvent {
-                EventPtr event;
-                std::uint64_t sequence{};
-        };
-
         struct LaterEvent {
-                [[nodiscard]] bool operator()(const QueuedEvent& lhs, const QueuedEvent& rhs) const noexcept;
+                [[nodiscard]] bool operator()(const EventPtr& lhs, const EventPtr& rhs) const noexcept;
         };
 
         SimTime now_{};
         std::uint64_t next_sequence_{};
-        std::vector<QueuedEvent> events_;
+        std::vector<EventPtr> events_;
         std::mt19937_64 network_random_;
+        ScheduleObserver* observer_{};
+        std::optional<std::uint64_t> last_popped_sequence_;
 };

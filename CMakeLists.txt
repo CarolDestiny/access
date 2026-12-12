@@ -10,6 +10,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 add_executable(
         raftsim
         src/main.cpp
+        src/event_log.cpp
         src/config.cpp
         src/network_delay.cpp
         src/scheduler.cpp

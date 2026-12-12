@@ -63,6 +63,7 @@ namespace raftsim::events {
                 const auto& leader = (*event->nodes)[static_cast<std::size_t>(event->leader_id)];
                 if (leader.role() != NodeRole::leader || leader.current_term() != event->term)
                 {
+                        event->scheduler->note("ignored: heartbeat timer belongs to an old role or term");
                         return true;
                 }
                 for (NodeId follower = 0; follower < static_cast<NodeId>(event->nodes->size()); ++follower)
@@ -210,20 +211,58 @@ namespace raftsim::events {
                                 follower.increment_election_timer_generation();
 
                                 std::uint64_t local_previous_term{};
-                                success = follower.log_term(event->previous_index, local_previous_term) && local_previous_term == event->previous_term;
+                                const bool has_previous = follower.log_term(event->previous_index, local_previous_term);
+                                success = has_previous && local_previous_term == event->previous_term;
                                 if (success)
                                 {
+                                        const auto old_size = follower.log().size();
+                                        std::size_t matching{};
+                                        if (event->scheduler->observer())
+                                        {
+                                                while (matching < event->entries.size() && event->previous_index + matching < old_size &&
+                                                        follower.log()[event->previous_index + matching].term == event->entries[matching].term)
+                                                {
+                                                        ++matching;
+                                                }
+                                        }
                                         success = follower.append_entries(event->previous_index, event->entries);
+                                        if (success && event->scheduler->observer() && matching < event->entries.size())
+                                        {
+                                                const auto first = event->previous_index + matching + 1;
+                                                if (first <= old_size)
+                                                {
+                                                        event->scheduler->note("truncated log indexes " + std::to_string(first) + ".." + std::to_string(old_size));
+                                                }
+                                                event->scheduler->note("appended log indexes " + std::to_string(first) + ".." + std::to_string(follower.log().size()));
+                                        }
+                                        if (!success)
+                                        {
+                                                event->scheduler->note("AppendEntries rejected: incoming entries conflict with committed log");
+                                        }
+                                }
+                                else if (event->scheduler->observer())
+                                {
+                                        event->scheduler->note(has_previous ? "AppendEntries rejected: previous log term mismatch; local_term=" + std::to_string(local_previous_term) :
+                                                "AppendEntries rejected: previous log index missing");
                                 }
                                 if (success)
                                 {
                                         matched_index = event->previous_index + static_cast<std::uint64_t>(event->entries.size());
+                                        const auto previous_commit = follower.commit_index();
                                         const auto commit_index = std::min(event->leader_commit, matched_index);
-                                        if (commit_index > follower.commit_index())
+                                        if (commit_index > previous_commit)
                                         {
                                                 success = follower.set_commit_index(commit_index);
                                         }
+                                        if (event->scheduler->observer())
+                                        {
+                                                event->scheduler->note("AppendEntries matched through index " + std::to_string(matched_index));
+                                        }
                                 }
+                        }
+                        else
+                        {
+                                event->scheduler->note("AppendEntries rejected: stale request term");
                         }
 
                         std::chrono::milliseconds delay{};
@@ -265,6 +304,7 @@ namespace raftsim::events {
                         }
                         if (leader.role() != NodeRole::leader || leader.current_term() != event->term)
                         {
+                                event->scheduler->note("ignored: AppendEntries response belongs to an old role or term");
                                 return true;
                         }
 
@@ -282,10 +322,18 @@ namespace raftsim::events {
                                 const auto current_match = leader.match_index().size() == event->nodes->size() ? leader.match_index()[static_cast<std::size_t>(event->follower_id)] : 0;
                                 if (event->success && event->match_index < current_match)
                                 {
+                                        if (event->scheduler->observer())
+                                        {
+                                                event->scheduler->note("ignored stale success response: match_index=" + std::to_string(event->match_index) + " current_match=" + std::to_string(current_match));
+                                        }
                                         return true;
                                 }
                                 if (event->match_index > current_match)
                                 {
+                                        if (event->scheduler->observer())
+                                        {
+                                                event->scheduler->note("follower " + std::to_string(event->follower_id) + " match_index " + std::to_string(current_match) + "->" + std::to_string(event->match_index));
+                                        }
                                         if (!leader.set_match_index(event->follower_id, event->match_index))
                                         {
                                                 return false;
@@ -299,11 +347,17 @@ namespace raftsim::events {
                                 {
                                         next_index = static_cast<std::uint64_t>(leader.log().size()) + 1;
                                 }
+                                const auto old_next = leader.next_index()[static_cast<std::size_t>(event->follower_id)];
+                                if (event->scheduler->observer() && next_index != old_next)
+                                {
+                                        event->scheduler->note("next_index " + std::to_string(old_next) + "->" + std::to_string(next_index));
+                                }
                                 if (!leader.set_next_index(event->follower_id, next_index))
                                 {
                                         return false;
                                 }
 
+                                const auto previous_commit = leader.commit_index();
                                 for (std::uint64_t index = leader.commit_index() + 1; index <= leader.log().size(); ++index)
                                 {
                                         std::size_t replicated = 1;
@@ -319,6 +373,24 @@ namespace raftsim::events {
                                                 (void)leader.set_commit_index(index);
                                         }
                                 }
+                                if (event->scheduler->observer() && leader.commit_index() > previous_commit)
+                                {
+                                        const auto committed = leader.commit_index();
+                                        std::string quorum = std::to_string(event->leader_id);
+                                        for (std::size_t node = 0; node < leader.match_index().size(); ++node)
+                                        {
+                                                if (node != static_cast<std::size_t>(event->leader_id) && leader.match_index()[node] >= committed)
+                                                {
+                                                        quorum += ',' + std::to_string(node);
+                                                }
+                                        }
+                                        for (auto index = previous_commit + 1; index <= committed; ++index)
+                                        {
+                                                event->scheduler->note("leader committed index=" + std::to_string(index) +
+                                                        " command=" + leader.log()[index - 1].command + " quorum_through=" +
+                                                        std::to_string(committed) + " quorum_nodes=" + quorum);
+                                        }
+                                }
                                 if (!respond_to_pending_client_writes(*event, event->leader_id))
                                 {
                                         return false;
@@ -327,6 +399,10 @@ namespace raftsim::events {
                         else if (next_index > 1)
                         {
                                 --next_index;
+                                if (event->scheduler->observer())
+                                {
+                                        event->scheduler->note("replication rejected; next_index " + std::to_string(next_index + 1) + "->" + std::to_string(next_index));
+                                }
                                 if (!leader.set_next_index(event->follower_id, next_index))
                                 {
                                         return false;

@@ -133,6 +133,11 @@ namespace raftsim::events {
                         return false;
                 }
                 const auto log_index = static_cast<std::uint64_t>(leader.log().size());
+                if (event->scheduler->observer())
+                {
+                        event->scheduler->note("leader appended request=" + std::to_string(event->request_id) +
+                                " command=" + event->command + " index=" + std::to_string(log_index));
+                }
                 leader.record_client_write({log_index, event->request_id, event->client_node});
                 if (event->nodes->size() == 1)
                 {

@@ -29,6 +29,7 @@ public:
         [[nodiscard]] bool init(std::string_view scenario_name);
         [[nodiscard]] bool exec(RaftValidationResult& out);
         [[nodiscard]] bool exec(SimulationResult& out);
+        void set_event_observer(scheduler::ScheduleObserver* observer) noexcept;
 
 private:
         friend struct SimulatorTestAccess;
@@ -98,5 +99,6 @@ private:
         NodeId client_node_{};
         std::vector<std::string> expected_commands_;
         std::deque<DeferredWrite> deferred_writes_;
+        scheduler::ScheduleObserver* event_observer_{};
         bool initialized_{};
 };

@@ -12,9 +12,17 @@ namespace raftsim::scheduler {
                         return false;
                 }
 
-                events_.push_back({std::move(event), next_sequence_});
+                event->sequence = next_sequence_;
+                event->parent_sequence = last_popped_sequence_;
+                event->enqueued_at = now_;
+                const auto& scheduled = *event;
+                events_.push_back(std::move(event));
                 std::push_heap(events_.begin(), events_.end(), LaterEvent{});
                 ++next_sequence_;
+                if (observer_)
+                {
+                        observer_->scheduled(scheduled);
+                }
                 return true;
         }
 
@@ -26,10 +34,10 @@ namespace raftsim::scheduler {
                 }
 
                 std::pop_heap(events_.begin(), events_.end(), LaterEvent{});
-                auto queued = std::move(events_.back());
+                out = std::move(events_.back());
                 events_.pop_back();
-                now_ = queued.event->at;
-                out = std::move(queued.event);
+                now_ = out->at;
+                last_popped_sequence_ = out->sequence;
                 return true;
         }
 
@@ -43,12 +51,30 @@ namespace raftsim::scheduler {
                 return network_random_;
         }
 
-        bool Scheduler::LaterEvent::operator()(const QueuedEvent& lhs, const QueuedEvent& rhs) const noexcept
+        void Scheduler::set_observer(ScheduleObserver* observer) noexcept
         {
-                if (lhs.event->at != rhs.event->at)
+                observer_ = observer;
+        }
+
+        ScheduleObserver* Scheduler::observer() const noexcept
+        {
+                return observer_;
+        }
+
+        void Scheduler::note(std::string_view detail) const
+        {
+                if (observer_)
                 {
-                        return lhs.event->at > rhs.event->at;
+                        observer_->note(detail);
                 }
-                return lhs.sequence > rhs.sequence;
+        }
+
+        bool Scheduler::LaterEvent::operator()(const EventPtr& lhs, const EventPtr& rhs) const noexcept
+        {
+                if (lhs->at != rhs->at)
+                {
+                        return lhs->at > rhs->at;
+                }
+                return lhs->sequence > rhs->sequence;
         }
 }

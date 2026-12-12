@@ -1,12 +1,15 @@
 #include "config.hpp"
+#include "event_log.hpp"
 #include "simulator.hpp"
 
 #include <nlohmann/json.hpp>
 
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -40,7 +43,7 @@ namespace {
 
         void print_help()
         {
-                std::cout << "Usage: raftsim [-c <path>] [--scenario <name>]\n"
+                std::cout << "Usage: raftsim [-c <path>] [--scenario <name>] [--event-log <path>]\n"
                              "       raftsim -h | --help\n\n"
                              "Without --scenario, run normal_writes, leader_crash, and\n"
                              "network_partition. The configuration must contain all three.\n"
@@ -49,6 +52,7 @@ namespace {
                              "Options:\n"
                              "  -c, --config <path>  Read this configuration (default: ./scenarios.json).\n"
                              "  --scenario <name>    Run only this scenario; do not write result.json.\n"
+                             "  --event-log <path>   Write the selected run's detailed event log. Requires --scenario.\n"
                              "  -h, --help           Show this help without running the simulation.\n\n"
                              "Exit status: 0 if all selected checks pass; 1 on failed checks or errors.\n"
                              "A completed baseline still writes its results when checks fail.\n"
@@ -68,9 +72,10 @@ namespace {
                         (run.name != "network_partition" || run.result.logs_consistent_after_heal);
         }
 
-        [[nodiscard]] bool run_scenario(ScenarioRun& run)
+        [[nodiscard]] bool run_scenario(ScenarioRun& run, raftsim::EventLog* event_log = nullptr)
         {
                 raftsim::Simulator simulator;
+                simulator.set_event_observer(event_log);
                 if (!simulator.init(run.name))
                 {
                         std::cerr << "Failed to initialize scenario: " << run.name << '\n';
@@ -185,7 +190,7 @@ namespace {
                 return true;
         }
 
-        int run_selected(std::string_view selected)
+        int run_selected(std::string_view selected, std::string_view event_log_path)
         {
                 if (!selected.empty())
                 {
@@ -195,7 +200,42 @@ namespace {
                                 std::cerr << "Unknown scenario: " << selected << '\n';
                                 return 1;
                         }
-                        if (!run_scenario(run))
+                        std::ofstream log_output;
+                        std::optional<raftsim::EventLog> event_log;
+                        if (!event_log_path.empty())
+                        {
+                                std::error_code error;
+                                const auto status = std::filesystem::symlink_status(event_log_path, error);
+                                if (std::filesystem::exists(status))
+                                {
+                                        std::cerr << "Event log path already exists: " << event_log_path << '\n';
+                                        return 1;
+                                }
+                                if (error && error != std::errc::no_such_file_or_directory)
+                                {
+                                        std::cerr << "Failed to inspect event log path: " << event_log_path << ": " << error.message() << '\n';
+                                        return 1;
+                                }
+                                log_output.open(std::string{event_log_path});
+                                if (!log_output)
+                                {
+                                        std::cerr << "Failed to open event log: " << event_log_path << '\n';
+                                        return 1;
+                                }
+                                event_log.emplace(log_output);
+                        }
+                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr);
+                        if (event_log)
+                        {
+                                log_output.close();
+                                if (!log_output)
+                                {
+                                        std::cerr << "Failed to write event log: " << event_log_path << '\n';
+                                        return 1;
+                                }
+                                std::cout << "Event log: " << event_log_path << '\n';
+                        }
+                        if (!completed)
                         {
                                 return 1;
                         }
@@ -249,6 +289,7 @@ int main(int argc, char* argv[])
 {
         std::string_view config_path = "scenarios.json";
         std::string_view selected;
+        std::string_view event_log_path;
         for (int i = 1; i < argc; ++i)
         {
                 const std::string_view arg = argv[i];
@@ -258,7 +299,8 @@ int main(int argc, char* argv[])
                         return 0;
                 }
                 const bool config = arg == "-c" || arg == "--config";
-                if (!config && arg != "--scenario")
+                const bool log = arg == "--event-log";
+                if (!config && !log && arg != "--scenario")
                 {
                         std::cerr << "Unknown argument: " << arg << " (see --help)\n";
                         return 1;
@@ -266,18 +308,23 @@ int main(int argc, char* argv[])
                 const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
                 if (value.empty() || value.starts_with('-'))
                 {
-                        std::cerr << arg << (config ? " requires a file path\n" : " requires a scenario name\n");
+                        std::cerr << arg << (config || log ? " requires a file path\n" : " requires a scenario name\n");
                         return 1;
                 }
-                (config ? config_path : selected) = value;
+                (config ? config_path : log ? event_log_path : selected) = value;
                 ++i;
         }
 
+        if (!event_log_path.empty() && selected.empty())
+        {
+                std::cerr << "--event-log requires --scenario\n";
+                return 1;
+        }
         if (!raftsim::config::onload({.path = std::string{config_path}}))
         {
                 return 1;
         }
-        const auto status = run_selected(selected);
+        const auto status = run_selected(selected, event_log_path);
         (void)raftsim::config::unload();
         return status;
 }

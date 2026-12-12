@@ -62,6 +62,18 @@ ctest --test-dir build --output-on-failure
 ./build/raftsim --scenario normal_writes
 ```
 
+## 逐事件日志
+
+单场景运行可选用 `--event-log <path>`，将详细日志写到一个尚不存在的文件。不开启此选项时，原有摘要和基线 `result.json` 不变。
+
+```powershell
+./build/raftsim --scenario heterogeneous_writes --event-log heterogeneous.log
+```
+
+日志按虚拟毫秒分组，每个出队事件在时间标题下缩进。`process` 表示处理顺序，从 1 开始；`event #` 是入队编号，从 0 开始；`parent=#` 指向安排该事件的父事件。初始化时的入队记录没有父事件。本地同步操作和提交触发的故障记录在当前事件内，不分配额外编号。
+
+记录包括事件参数、投票和复制判定、节点状态变化、提交条目与多数派节点，以及派生事件的计划时间。被宕机、分区拦截或因过期而忽略的事件也有记录。仿真在 stop 事件结束；截止前未出队的事件只有入队记录。新 Leader 的本地提交索引推进时，可能再次记录旧 Leader 已提交的条目；按写入计算首次提交时，应取同一 `command` 的第一条 Leader 提交记录，而不是统计提交记录行数。场景正常结束但校验不通过时，仍保留日志并返回非零。
+
 ## 基线范围
 
 本文只说明基础正确性验证。配置中的 `heterogeneous_writes` 不参与默认基线，异构网络诊断、改进机制与对照图表也不属于本版本的验收范围；当前报告的 `exploration` 部分尚无实验数据。模块接口见 [`docs/`](docs/)；配置字段见[配置文档](docs/config.md)。

@@ -77,6 +77,11 @@ namespace raftsim::events {
                 auto& candidate = (*event->nodes)[static_cast<std::size_t>(event->node)];
                 if (event->generation != candidate.election_timer_generation() || candidate.role() == NodeRole::leader)
                 {
+                        if (event->scheduler->observer())
+                        {
+                                event->scheduler->note("ignored: " + std::string{candidate.role() == NodeRole::leader ? "node is already Leader" : "stale election timer"} +
+                                        "; current_generation=" + std::to_string(candidate.election_timer_generation()));
+                        }
                         return true;
                 }
                 if (candidate.current_term() == std::numeric_limits<std::uint64_t>::max() || candidate.election_timer_generation() == std::numeric_limits<std::uint64_t>::max())
@@ -95,7 +100,14 @@ namespace raftsim::events {
                         return false;
                 }
 
-                std::cerr << "Node " << event->node << " started election for term " << candidate.current_term() << " at " << event->at.count() << " ms\n";
+                if (event->scheduler->observer())
+                {
+                        event->scheduler->note("started election; cast self-vote");
+                }
+                else
+                {
+                        std::cerr << "Node " << event->node << " started election for term " << candidate.current_term() << " at " << event->at.count() << " ms\n";
+                }
                 if (candidate.votes_received().size() >= event->nodes->size() / 2 + 1)
                 {
                         candidate.set_role(NodeRole::leader);

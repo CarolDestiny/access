@@ -90,6 +90,7 @@ namespace raftsim::events {
                         }
 
                         auto& voter = (*event->nodes)[static_cast<std::size_t>(event->target_id)];
+                        const auto previous_term = voter.current_term();
                         bool vote_granted = false;
                         bool leader_stepped_down = false;
                         if (event->term > voter.current_term())
@@ -108,10 +109,20 @@ namespace raftsim::events {
                         const auto last_log_term = log.empty() ? std::uint64_t{0} : log.back().term;
                         const bool log_up_to_date = event->last_log_term > last_log_term ||
                                 (event->last_log_term == last_log_term && event->last_log_index >= log.size());
-                        if (event->term == voter.current_term() && log_up_to_date && (!voter.voted_for() || *voter.voted_for() == event->candidate_id))
+                        const bool vote_not_already_cast = !voter.voted_for() || *voter.voted_for() == event->candidate_id;
+                        if (event->term == voter.current_term() && log_up_to_date && vote_not_already_cast)
                         {
                                 voter.set_voted_for(event->candidate_id);
                                 vote_granted = true;
+                        }
+                        if (event->scheduler->observer())
+                        {
+                                const auto* decision = vote_granted ? "granted" : event->term < previous_term ? "stale_term" :
+                                        !log_up_to_date ? "candidate_log_older" : "already_voted_for_another_candidate";
+                                event->scheduler->note("vote decision=" + std::string{decision} +
+                                        " prior_local_term=" + std::to_string(previous_term) +
+                                        " local_log=(term=" + std::to_string(last_log_term) + ",index=" + std::to_string(log.size()) + ")" +
+                                        (leader_stepped_down ? "; stepped down on higher term" : ""));
                         }
                         if (vote_granted || leader_stepped_down)
                         {
@@ -162,6 +173,7 @@ namespace raftsim::events {
                         }
                         if (candidate.role() != NodeRole::candidate || candidate.current_term() != event->term || !event->vote_granted)
                         {
+                                event->scheduler->note(!event->vote_granted ? "no vote counted: vote denied" : "ignored: candidate role or term no longer matches");
                                 return true;
                         }
                         candidate.record_vote(event->voter_id);
@@ -180,7 +192,14 @@ namespace raftsim::events {
                                 {
                                         return false;
                                 }
-                                std::cerr << "Node " << event->candidate_id << " became leader for term " << event->term << '\n';
+                                if (event->scheduler->observer())
+                                {
+                                        event->scheduler->note("elected Leader: quorum reached");
+                                }
+                                else
+                                {
+                                        std::cerr << "Node " << event->candidate_id << " became leader for term " << event->term << '\n';
+                                }
                         }
                         return true;
                 }

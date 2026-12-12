@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | **模拟器** | [`init`](#init) | 初始化指定场景 |
 |  | [`exec`](#exec) | 运行本场模拟的事件循环 |
+| **观测** | [`set_event_observer`](#set_event_observer) | 设置可选的事件观察器 |
 
 ## 调用约定
 
@@ -68,5 +69,23 @@
 `SimulationResult::reelection_time` 是首次实际 Leader 崩溃到存活节点在更高任期首次当选的虚拟耗时；未测到时为空。`logs_consistent_after_heal` 仅在配置的分区均已触发并恢复、且场景结束时全部存活节点的已提交日志前缀一致时为 `true`。未提交尾部不参与比较。
 
 **返回值**：正常停止并完成校验时返回 `true`，各项检查是否通过由 `out` 报告。尚未成功初始化、事件处理失败、校验输入无效或队列提前变空时返回 `false`。
+
+### 观测
+
+#### `set_event_observer`
+
+设置随后初始化和执行时使用的观察器。观察器由调用方持有，必须在使用期间保持有效，不得修改模拟状态。
+
+```cpp
+void set_event_observer(
+        scheduler::ScheduleObserver* observer
+) noexcept;
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `observer` | 接收事件和处理细节的观察器；传入 `nullptr` 关闭观测。 |
+
+**返回值**：无。
 
 [返回索引](#接口索引)
