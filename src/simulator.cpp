@@ -310,6 +310,7 @@ namespace raftsim {
                 {
                         first_leader_crash_ = LeaderCrash{scheduler_.now(), node.current_term()};
                 }
+                nodes_[id].set_pending_ack(std::nullopt);
                 std::erase(live_nodes_, id);
                 if (client_node_ == id && !live_nodes_.empty())
                 {
@@ -351,6 +352,14 @@ namespace raftsim {
                 event_observer_ = observer;
         }
 
+        void Simulator::configure_ack_delay(std::chrono::milliseconds limit, AckMode mode) noexcept
+        {
+                for (auto& node : nodes_)
+                {
+                        node.configure_ack_delay(limit, mode);
+                }
+        }
+
         void Simulator::limit_node_events(unsigned limit, unsigned boosted_limit)
         {
                 scheduler_.limit_nodes(nodes_.size(), limit, [](const scheduler::Event& event) -> int
@@ -367,6 +376,7 @@ namespace raftsim {
                                 case scheduler::EventId::request_vote_response: return recipient(&events::RequestVoteResponseEvent::candidate_id);
                                 case scheduler::EventId::append_entries_request: return recipient(&events::AppendEntriesRequestEvent::follower_id);
                                 case scheduler::EventId::append_entries_response: return recipient(&events::AppendEntriesResponseEvent::leader_id);
+                                case scheduler::EventId::ack_timeout: return recipient(&events::AckTimeoutEvent::follower_id);
                                 case scheduler::EventId::heartbeat_timeout: return recipient(&events::HeartbeatTimeoutEvent::leader_id);
                                 case scheduler::EventId::client_write: return recipient(&events::ClientWriteEvent::target_id);
                                 default: return -1;
@@ -513,6 +523,10 @@ namespace raftsim {
                                 }
                                 return true;
                         }
+                        if (event.id == scheduler::EventId::append_entries_response)
+                        {
+                                nodes_[node].observe_queue(scheduler_.now(), event.at);
+                        }
                         return handler(event);
                 };
                 switch (event.id)
@@ -554,6 +568,8 @@ namespace raftsim {
                         case scheduler::EventId::append_entries_response:
                                 return deliver(&events::AppendEntriesResponseEvent::leader_id, events::handle_append_entries,
                                         &events::AppendEntriesResponseEvent::follower_id);
+                        case scheduler::EventId::ack_timeout:
+                                return deliver(&events::AckTimeoutEvent::follower_id, events::handle_append_entries);
                         case scheduler::EventId::heartbeat_timeout:
                                 return deliver(&events::HeartbeatTimeoutEvent::leader_id,
                                         [this](const auto& timeout) { return handle_heartbeat_timeout(timeout); });
@@ -572,6 +588,7 @@ namespace raftsim {
                                         scheduler_.note(target_crashed ? "queued: recipient crashed before delivery" : "queued: client link partitioned before delivery");
                                         return true;
                                 }
+                                nodes_[write->target_id].observe_queue(scheduler_.now(), event.at);
                                 return events::handle_client_write(event);
                         }
                         case scheduler::EventId::client_write_response:

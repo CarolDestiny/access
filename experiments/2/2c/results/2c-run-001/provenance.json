@@ -1,0 +1,72 @@
+{
+  "batch": "2c-run-001",
+  "base_commit": "aa64394ba12a05d889f28f3109d705d85e8ad299",
+  "source": "working tree including uncommitted G4J",
+  "formal_runs": 680,
+  "ctest": "11/11 passed",
+  "invocation": "python -I experiments/2/2c/run.py build/raftsim.exe build/2c-run-001 --workers 10",
+  "verify": "python -I experiments/2/2c/verify.py build/2c-run-001 experiments/2/2c/results/2c-run-001 --frozen",
+  "references": {
+    "2a": "b24bcf8fa7f8b4b4a674577bceec780d7eba6652a9325aa4a210b69df1df8e7e",
+    "2b": "2d96867c7ffa4b98945503bc18b00ff5da9d1e585333099814cf9c619e6e5dd7"
+  },
+  "ablation": [
+    {
+      "binary_sha256": "c3347cc39ac8f61d51fa9641f45018a73e8884b224fe82032700b5b8d39eeec0",
+      "modes": {
+        "G4R": [
+          "--ranked-ack-ms",
+          "20"
+        ],
+        "G4C": [
+          "--cost-ack-ms",
+          "20"
+        ],
+        "G4D": [
+          "--direct-ack-ms",
+          "20"
+        ],
+        "G4J": [
+          "--joint-ack-ms",
+          "20"
+        ],
+        "G3-10": [
+          "--pressure-ack-ms",
+          "10"
+        ]
+      },
+      "seeds": 20,
+      "network": "homogeneous",
+      "runner_sha256": "a33499a05a8d33e2ba92794e3d86a3d08c04547b5c84883f0f4b4c980c6ea364"
+    },
+    {
+      "binary_sha256": "c3347cc39ac8f61d51fa9641f45018a73e8884b224fe82032700b5b8d39eeec0",
+      "modes": {
+        "G4R": [
+          "--ranked-ack-ms",
+          "20"
+        ],
+        "G4C": [
+          "--cost-ack-ms",
+          "20"
+        ],
+        "G4D": [
+          "--direct-ack-ms",
+          "20"
+        ],
+        "G4J": [
+          "--joint-ack-ms",
+          "20"
+        ],
+        "G3-10": [
+          "--pressure-ack-ms",
+          "10"
+        ]
+      },
+      "seeds": 5,
+      "network": "heterogeneous",
+      "runner_sha256": "a33499a05a8d33e2ba92794e3d86a3d08c04547b5c84883f0f4b4c980c6ea364"
+    }
+  ],
+  "ablation_sha256": "15d3133ea7884f281eac8deedf07ff57bfaa4b178f8f8e4ffcbb249fdc904b3d"
+}

@@ -16,6 +16,7 @@
 #include <string_view>
 
 namespace {
+        using raftsim::AckMode;
         using Json = nlohmann::json;
         constexpr std::array<std::string_view, 3> baseline_names{
                 "normal_writes", "leader_crash", "network_partition"
@@ -55,6 +56,14 @@ namespace {
                              "  --scenario <name>    Run only this scenario; do not write result.json.\n"
                              "  --event-log <path>   Write the selected run's detailed event log. Requires --scenario.\n"
                              "  --events-per-ms N   Limit each node to N dispatches per simulated ms. Requires --scenario.\n"
+                             "  --ack-delay-ms N    Fixed cumulative ACK window for data (requires --scenario).\n"
+                             "  --pressure-ack-ms N G3: queue pressure, up to N ms (requires --scenario).\n"
+                             "  --quorum-ack-ms N   G4: pressure and quorum progress, up to N ms (requires --scenario).\n"
+                             "  --joint-ack-ms N    G4J: score direct and joint progress (requires --scenario).\n"
+                             "  --direct-ack-ms N   G4D: omit joint progress from G4J (requires --scenario).\n"
+                             "  --cost-ack-ms N     G4C: pressure-dependent contribution threshold (requires --scenario).\n"
+                             "  --ranked-ack-ms N   G4R: prioritize missing quorum replies (requires --scenario).\n"
+                "  --adaptive-ack-ms N Limit cumulative ACK wait to N ms and half the estimated quorum slack.\n"
                              "  --boost-leader N    At 1000 ms, raise the current Leader node's limit to N. Requires --events-per-ms.\n"
                              "  -h, --help           Show this help without running the simulation.\n\n"
                              "Exit status: 0 if all selected checks pass; 1 on failed checks or errors.\n"
@@ -76,7 +85,7 @@ namespace {
         }
 
         [[nodiscard]] bool run_scenario(ScenarioRun& run, raftsim::EventLog* event_log = nullptr,
-                unsigned node_limit = 0, unsigned boosted_limit = 0)
+                unsigned node_limit = 0, unsigned boosted_limit = 0, unsigned ack_ms = 0, AckMode ack_mode = AckMode::fixed)
         {
                 raftsim::Simulator simulator;
                 simulator.set_event_observer(event_log);
@@ -84,6 +93,10 @@ namespace {
                 {
                         std::cerr << "Failed to initialize scenario: " << run.name << '\n';
                         return false;
+                }
+                if (ack_ms)
+                {
+                        simulator.configure_ack_delay(std::chrono::milliseconds{ack_ms}, ack_mode);
                 }
                 if (node_limit)
                 {
@@ -198,7 +211,7 @@ namespace {
                 return true;
         }
 
-        int run_selected(std::string_view selected, std::string_view event_log_path, unsigned node_limit, unsigned boosted_limit)
+        int run_selected(std::string_view selected, std::string_view event_log_path, unsigned node_limit, unsigned boosted_limit, unsigned ack_ms, AckMode ack_mode)
         {
                 if (!selected.empty())
                 {
@@ -232,7 +245,7 @@ namespace {
                                 }
                                 event_log.emplace(log_output);
                         }
-                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr, node_limit, boosted_limit);
+                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr, node_limit, boosted_limit, ack_ms, ack_mode);
                         if (event_log)
                         {
                                 log_output.close();
@@ -298,7 +311,8 @@ int main(int argc, char* argv[])
         std::string_view config_path = "scenarios.json";
         std::string_view selected;
         std::string_view event_log_path;
-        unsigned node_limit{}, boosted_limit{};
+        unsigned node_limit{}, boosted_limit{}, ack_ms{};
+        AckMode ack_mode{AckMode::fixed};
         for (int i = 1; i < argc; ++i)
         {
                 const std::string_view arg = argv[i];
@@ -309,10 +323,28 @@ int main(int argc, char* argv[])
                 }
                 const bool config = arg == "-c" || arg == "--config";
                 const bool log = arg == "--event-log";
-                if (arg == "--events-per-ms" || arg == "--boost-leader")
+                const bool ack = arg == "--ack-delay-ms" || arg == "--adaptive-ack-ms" ||
+                        arg == "--pressure-ack-ms" || arg == "--quorum-ack-ms" || arg == "--ranked-ack-ms" ||
+                        arg == "--cost-ack-ms" || arg == "--joint-ack-ms" || arg == "--direct-ack-ms";
+                if (ack && ack_ms)
+                {
+                        std::cerr << "Specify only one ACK delay mode\n";
+                        return 1;
+                }
+                if (ack)
+                {
+                        if (arg == "--adaptive-ack-ms") ack_mode = AckMode::rtt;
+                        if (arg == "--pressure-ack-ms") ack_mode = AckMode::pressure;
+                        if (arg == "--quorum-ack-ms") ack_mode = AckMode::quorum;
+                        if (arg == "--ranked-ack-ms") ack_mode = AckMode::ranked;
+                        if (arg == "--cost-ack-ms") ack_mode = AckMode::cost;
+                        if (arg == "--joint-ack-ms") ack_mode = AckMode::joint;
+                        if (arg == "--direct-ack-ms") ack_mode = AckMode::direct;
+                }
+                if (ack || arg == "--events-per-ms" || arg == "--boost-leader")
                 {
                         const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
-                        auto& limit = arg == "--events-per-ms" ? node_limit : boosted_limit;
+                        auto& limit = ack ? ack_ms : arg == "--events-per-ms" ? node_limit : boosted_limit;
                         const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), limit);
                         if (error != std::errc{} || end != value.data() + value.size() || !limit)
                         {
@@ -342,6 +374,11 @@ int main(int argc, char* argv[])
                 std::cerr << "--event-log requires --scenario\n";
                 return 1;
         }
+        if (ack_ms && selected.empty())
+        {
+                std::cerr << "ACK delay requires --scenario\n";
+                return 1;
+        }
         if ((node_limit && selected.empty()) || (boosted_limit && (!node_limit || boosted_limit <= node_limit)))
         {
                 std::cerr << "--events-per-ms requires --scenario; --boost-leader must exceed --events-per-ms\n";
@@ -351,7 +388,7 @@ int main(int argc, char* argv[])
         {
                 return 1;
         }
-        const auto status = run_selected(selected, event_log_path, node_limit, boosted_limit);
+        const auto status = run_selected(selected, event_log_path, node_limit, boosted_limit, ack_ms, ack_mode);
         (void)raftsim::config::unload();
         return status;
 }

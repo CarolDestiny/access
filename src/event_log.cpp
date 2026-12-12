@@ -188,6 +188,10 @@ namespace raftsim {
                                     << " term=" << value->term << " success=" << std::boolalpha << value->success
                                     << " match_index=" << value->match_index;
                 }
+                else if (const auto* value = dynamic_cast<const events::AckTimeoutEvent*>(&event))
+                {
+                        description << "AckTimeout follower=" << value->follower_id << " leader=" << value->leader_id << " term=" << value->term;
+                }
                 else if (const auto* value = dynamic_cast<const events::HeartbeatTimeoutEvent*>(&event))
                 {
                         description << "HeartbeatTimeout leader=" << value->leader_id << " term=" << value->term;

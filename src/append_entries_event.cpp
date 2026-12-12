@@ -43,7 +43,7 @@ namespace raftsim::events {
                 {
                         return false;
                 }
-                const auto& leader = nodes[static_cast<std::size_t>(leader_id)];
+                auto& leader = nodes[static_cast<std::size_t>(leader_id)];
                 if (leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
                         return false;
@@ -151,7 +151,7 @@ namespace raftsim::events {
                 {
                         return false;
                 }
-                const auto& leader = nodes[static_cast<std::size_t>(leader_id)];
+                auto& leader = nodes[static_cast<std::size_t>(leader_id)];
                 if (leader.role() != NodeRole::leader || leader.current_term() != term)
                 {
                         return false;
@@ -169,7 +169,113 @@ namespace raftsim::events {
                         return false;
                 }
                 auto event = std::make_unique<AppendEntriesRequestEvent>(scheduler.now() + delay, term, leader_id, follower_id, scheduler, nodes, network_name, election_timeout_min, election_timeout_max, seed, previous_index, previous_term, std::move(entries), leader_commit);
+                event->feedback = leader.ack_feedback(leader_id, follower_id, scheduler.now());
+                if (!event->entries.empty())
+                {
+                        event->ack_delay = leader.ack_delay(follower_id);
+                }
                 return scheduler.schedule(std::move(event));
+        }
+
+        AckTimeoutEvent::AckTimeoutEvent(scheduler::SimTime deadline, const AppendEntriesRequestEvent& request) noexcept
+                : scheduler::Event{scheduler::EventId::ack_timeout, deadline, *request.scheduler, *request.nodes,
+                        *request.network_name, request.election_timeout_min, request.election_timeout_max, request.seed},
+                  follower_id{request.follower_id}, leader_id{request.leader_id}, term{request.term}
+        {
+        }
+
+        static bool send_ack(const scheduler::Event& event, NodeId leader, NodeId follower, std::uint64_t term,
+                bool success, std::uint64_t index, scheduler::SimTime request_elapsed)
+        {
+                scheduler::SimTime delay{};
+                if (!network_delay::delivery_delay(*event.network_name, follower, leader, event.scheduler->network_random(), delay) ||
+                        delay > scheduler::SimTime::max() - event.scheduler->now())
+                {
+                        return false;
+                }
+                auto response = std::make_unique<AppendEntriesResponseEvent>(event.scheduler->now() + delay, term, leader,
+                        follower, success, index, *event.scheduler, *event.nodes, *event.network_name,
+                        event.election_timeout_min, event.election_timeout_max, event.seed);
+                response->request_elapsed = request_elapsed;
+                return event.scheduler->schedule(std::move(response));
+        }
+
+        static bool flush_ack(const scheduler::Event& event, NodeState& follower, NodeId id)
+        {
+                const auto ack = *follower.pending_ack();
+                follower.set_pending_ack(std::nullopt);
+                if (event.scheduler->observer())
+                {
+                        event.scheduler->note("cumulative ACK requests=" + std::to_string(ack.count) +
+                                " match_index=" + std::to_string(ack.match_index));
+                }
+                // Exclude the deliberate wait, but retain queueing beyond the deadline.
+                const auto elapsed = ack.request_processed - ack.request_sent +
+                        std::max(scheduler::SimTime::zero(), event.scheduler->now() - std::max(ack.deadline, ack.request_processed));
+                return send_ack(event, ack.leader, id, ack.term, true, ack.match_index, elapsed);
+        }
+
+        static bool acknowledge(const AppendEntriesRequestEvent& event, NodeState& follower, std::uint64_t index)
+        {
+                const auto now = event.scheduler->now();
+                const auto& pending = follower.pending_ack();
+                auto wait = event.entries.empty() ? scheduler::SimTime::zero() : event.ack_delay;
+                if (event.feedback)
+                {
+                        const auto& hint = follower.accept_feedback(*event.feedback);
+                        const auto prefix = pending ? std::max(index, pending->match_index) : index;
+                        const auto gain = hint.gain(prefix);
+                        if (!hint.busy || hint.stalled)
+                        {
+                                wait = scheduler::SimTime::zero();
+                        }
+                        else if (hint.expedite(prefix))
+                        {
+                                wait /= 2;
+                        }
+                        if (event.scheduler->observer())
+                        {
+                                event.scheduler->note("ACK policy epoch=" + std::to_string(hint.epoch) +
+                                        " busy=" + std::to_string(hint.busy) + " stalled=" + std::to_string(hint.stalled) +
+                                        " boundary=" + std::to_string(hint.boundary) + " highest_other=" + std::to_string(hint.highest_other) +
+                                        (hint.priority ? " priority=" + std::to_string(*hint.priority) : "") +
+                                        (hint.severe ? " severe=" + std::to_string(*hint.severe) : "") +
+                                        (hint.joint.has_value() ? " joint=" + std::to_string(*hint.joint) +
+                                                " pair=" + std::to_string(hint.top_pair) + " shared=" + std::to_string(hint.shared_suffix(prefix)) +
+                                                " utility=" + std::to_string(hint.utility(prefix)) : "") +
+                                        " gain=" + std::to_string(gain) + " budget=" + std::to_string(wait.count()));
+                        }
+                }
+                if (!pending && wait == scheduler::SimTime::zero())
+                {
+                        return send_ack(event, event.leader_id, event.follower_id, event.term, true, index, now - event.enqueued_at);
+                }
+                if (wait > scheduler::SimTime::max() - now)
+                {
+                        return false;
+                }
+                auto ack = pending.value_or(NodeState::PendingAck{event.term, event.leader_id, index, now + wait,
+                        event.enqueued_at, now, 0});
+                ++ack.count;
+                if (index >= ack.match_index)
+                {
+                        ack.match_index = index;
+                        ack.request_sent = event.enqueued_at;
+                        ack.request_processed = now;
+                }
+                ack.deadline = std::min(ack.deadline, now + wait);
+                const bool arm = !pending || ack.deadline < pending->deadline;
+                follower.set_pending_ack(ack);
+                constexpr unsigned max_requests = 16;
+                if (ack.deadline <= now || ack.count >= max_requests)
+                {
+                        return flush_ack(event, follower, event.follower_id);
+                }
+                if (arm && event.scheduler->observer())
+                {
+                        event.scheduler->note("deferred ACK deadline=" + std::to_string(ack.deadline.count()));
+                }
+                return !arm || event.scheduler->schedule(std::make_unique<AckTimeoutEvent>(ack.deadline, event));
         }
 
         bool handle_append_entries(const scheduler::Event& base_event)
@@ -177,6 +283,23 @@ namespace raftsim::events {
                 if (!base_event.scheduler || !base_event.nodes || !base_event.network_name)
                 {
                         return false;
+                }
+
+                if (base_event.id == scheduler::EventId::ack_timeout)
+                {
+                        const auto* event = dynamic_cast<const AckTimeoutEvent*>(&base_event);
+                        if (!event || static_cast<std::size_t>(event->follower_id) >= event->nodes->size())
+                        {
+                                return false;
+                        }
+                        auto& follower = (*event->nodes)[event->follower_id];
+                        const auto& ack = follower.pending_ack();
+                        if (!ack || ack->term != event->term || ack->leader != event->leader_id || ack->deadline != event->at)
+                        {
+                                event->scheduler->note("ignored stale ACK timeout");
+                                return true;
+                        }
+                        return flush_ack(*event, follower, event->follower_id);
                 }
 
                 if (base_event.id == scheduler::EventId::append_entries_request)
@@ -265,14 +388,11 @@ namespace raftsim::events {
                                 event->scheduler->note("AppendEntries rejected: stale request term");
                         }
 
-                        std::chrono::milliseconds delay{};
-                        if (!network_delay::delivery_delay(*event->network_name, event->follower_id, event->leader_id, event->scheduler->network_random(), delay) ||
-                                delay > scheduler::SimTime::max() - event->scheduler->now())
+                        if (!success)
                         {
-                                return false;
+                                return send_ack(*event, event->leader_id, event->follower_id, follower.current_term(), false, matched_index, {});
                         }
-                        auto response = std::make_unique<AppendEntriesResponseEvent>(event->scheduler->now() + delay, follower.current_term(), event->leader_id, event->follower_id, success, matched_index, *event->scheduler, *event->nodes, *event->network_name, event->election_timeout_min, event->election_timeout_max, event->seed);
-                        return event->scheduler->schedule(std::move(response));
+                        return acknowledge(*event, follower, matched_index);
                 }
 
                 if (base_event.id == scheduler::EventId::append_entries_response)
@@ -319,6 +439,7 @@ namespace raftsim::events {
                                 {
                                         return false;
                                 }
+                                leader.observe_ack(event->follower_id, event->request_elapsed + (event->scheduler->now() - event->enqueued_at));
                                 const auto current_match = leader.match_index().size() == event->nodes->size() ? leader.match_index()[static_cast<std::size_t>(event->follower_id)] : 0;
                                 if (event->success && event->match_index < current_match)
                                 {

@@ -30,6 +30,7 @@ public:
         [[nodiscard]] bool exec(RaftValidationResult& out);
         [[nodiscard]] bool exec(SimulationResult& out);
         void set_event_observer(scheduler::ScheduleObserver* observer) noexcept;
+        void configure_ack_delay(std::chrono::milliseconds limit, AckMode mode) noexcept;
         void limit_node_events(unsigned limit, unsigned boosted_limit);
 
 private:

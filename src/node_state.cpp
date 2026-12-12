@@ -1,5 +1,6 @@
 #include "node_state.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace raftsim {
@@ -60,6 +61,11 @@ namespace raftsim {
 
         void NodeState::set_leader_hint(NodeId leader) noexcept
         {
+                if (leader_hint_ != leader)
+                {
+                        pending_ack_.reset();
+                        feedback_ = {};
+                }
                 leader_hint_ = leader;
         }
 
@@ -89,6 +95,7 @@ namespace raftsim {
                 if (role != NodeRole::follower)
                 {
                         leader_hint_.reset();
+                        pending_ack_.reset();
                 }
         }
 
@@ -96,6 +103,12 @@ namespace raftsim {
         {
                 if (current_term_ != term)
                 {
+                        pending_ack_.reset();
+                        ack_rtt_.clear();
+                        feedback_ = {};
+                        last_busy_.reset();
+                        last_severe_.reset();
+                        pending_since_.reset();
                         leader_hint_.reset();
                 }
                 current_term_ = term;
@@ -203,8 +216,192 @@ namespace raftsim {
                 return true;
         }
 
+        const std::optional<NodeState::PendingAck>& NodeState::pending_ack() const noexcept
+        {
+                return pending_ack_;
+        }
+
+        void NodeState::set_pending_ack(std::optional<PendingAck> ack) noexcept
+        {
+                pending_ack_ = ack;
+        }
+
+        void NodeState::configure_ack_delay(std::chrono::milliseconds limit, AckMode mode) noexcept
+        {
+                ack_limit_ = limit;
+                ack_mode_ = mode;
+        }
+
+        bool NodeState::uses_cost() const noexcept
+        {
+                return ack_mode_ == AckMode::cost || ack_mode_ == AckMode::joint || ack_mode_ == AckMode::direct;
+        }
+
+        bool NodeState::uses_pressure() const noexcept
+        {
+                return ack_mode_ == AckMode::pressure || ack_mode_ == AckMode::quorum || ack_mode_ == AckMode::ranked || uses_cost();
+        }
+
+        void NodeState::observe_queue(std::chrono::milliseconds now, std::chrono::milliseconds arrival) noexcept
+        {
+                if (role_ == NodeRole::leader && uses_pressure() &&
+                        now - arrival >= std::chrono::milliseconds{3})
+                {
+                        last_busy_ = now;
+                        if (uses_cost() && now - arrival >= std::chrono::milliseconds{6})
+                        {
+                                last_severe_ = now;
+                        }
+                }
+        }
+
+        std::optional<NodeState::AckFeedback> NodeState::ack_feedback(NodeId leader, NodeId follower, std::chrono::milliseconds now)
+        {
+                if (!uses_pressure())
+                {
+                        return std::nullopt;
+                }
+                // A sustained lack of commit progress overrides batching until progress resumes.
+                if (commit_index_ == log_.size())
+                {
+                        pending_since_.reset();
+                }
+                else if (!pending_since_ || observed_commit_ != commit_index_)
+                {
+                        pending_since_ = now;
+                }
+                observed_commit_ = commit_index_;
+                AckFeedback hint{.epoch = ++feedback_.epoch,
+                        .busy = last_busy_ && now - *last_busy_ < std::chrono::milliseconds{100},
+                        .stalled = pending_since_ && now - *pending_since_ >= std::chrono::milliseconds{100}};
+                const bool ranked = ack_mode_ == AckMode::ranked || uses_cost();
+                if ((ack_mode_ == AckMode::quorum || ranked) && match_index_.size() == 5 && follower < 5)
+                {
+                        // Five voters: the Leader needs the second highest confirmed follower prefix.
+                        std::uint64_t highest{};
+                        unsigned ahead{};
+                        for (NodeId peer = 0; peer < 5; ++peer)
+                        {
+                                if (peer == leader) continue;
+                                const auto index = match_index_[peer];
+                                hint.boundary = std::max(hint.boundary, std::min(highest, index));
+                                highest = std::max(highest, index);
+                                if (peer != follower)
+                                {
+                                        hint.highest_other = std::max(hint.highest_other, index);
+                                        if (index > match_index_[follower] || (index == match_index_[follower] && peer < follower))
+                                        {
+                                                ++ahead;
+                                        }
+                                }
+                        }
+                        if (ranked)
+                        {
+                                // The second peer can complete a pair. When nobody is ahead, start the pair too.
+                                hint.priority = ahead == 1 || (ahead == 0 && highest == hint.boundary);
+                                if (ack_mode_ == AckMode::joint || ack_mode_ == AckMode::direct)
+                                {
+                                        hint.joint = ack_mode_ == AckMode::joint;
+                                        hint.highest = highest;
+                                        hint.top_pair = ahead < 2;
+                                }
+                                if (uses_cost())
+                                {
+                                        hint.severe = last_severe_ && now - *last_severe_ < std::chrono::milliseconds{100};
+                                }
+                        }
+                }
+                return hint;
+        }
+
+        std::uint64_t NodeState::AckFeedback::gain(std::uint64_t index) const noexcept
+        {
+                const auto possible = std::min(index, highest_other);
+                return possible > boundary ? possible - boundary : 0;
+        }
+
+        std::uint64_t NodeState::AckFeedback::shared_suffix(std::uint64_t index) const noexcept
+        {
+                // Above the best confirmed prefix, two new follower ACKs are needed.
+                return index > highest ? index - highest : 0;
+        }
+
+        int NodeState::AckFeedback::utility(std::uint64_t index) const noexcept
+        {
+                // Saturation protects score arithmetic without changing the sign decision.
+                constexpr std::uint64_t cap = 1000000;
+                const int direct = 4 * static_cast<int>(std::min(cap, gain(index)));
+                const int shared = joint.value_or(false) ? 2 * static_cast<int>(std::min(cap, shared_suffix(index))) : 0;
+                const int redundant = top_pair ? 0 : direct + shared;
+                const int cost = severe.value_or(false) ? 3 : 1;
+                return direct + shared - redundant - cost;
+        }
+
+        bool NodeState::AckFeedback::expedite(std::uint64_t index) const noexcept
+        {
+                if (joint.has_value()) return utility(index) > 0;
+                if (!priority) return gain(index) > 0;
+                if (!*priority || index <= boundary) return false;
+                if (!severe) return true;
+                if (*severe) return gain(index) >= 2;
+                // A tied pair can advance together, but neither has an individual gain yet.
+                return gain(index) > 0 || (highest_other == boundary && index - boundary >= 2);
+        }
+
+        const NodeState::AckFeedback& NodeState::accept_feedback(const AckFeedback& feedback) noexcept
+        {
+                if (feedback.epoch > feedback_.epoch)
+                {
+                        feedback_ = feedback;
+                }
+                return feedback_;
+        }
+
+        void NodeState::observe_ack(NodeId follower, std::chrono::milliseconds elapsed)
+        {
+                if (ack_mode_ != AckMode::rtt || static_cast<std::size_t>(follower) >= ack_rtt_.size())
+                {
+                        return;
+                }
+                auto& sample = ack_rtt_[follower];
+                sample = sample ? *sample + (elapsed - *sample) / 2 : elapsed;
+        }
+
+        std::chrono::milliseconds NodeState::ack_delay(NodeId follower) const
+        {
+                if (ack_mode_ != AckMode::rtt)
+                {
+                        return ack_limit_;
+                }
+                if (static_cast<std::size_t>(follower) >= ack_rtt_.size() || !ack_rtt_[follower])
+                {
+                        return {};
+                }
+                std::vector<std::chrono::milliseconds> samples;
+                for (const auto& sample : ack_rtt_)
+                {
+                        if (sample)
+                        {
+                                samples.push_back(*sample);
+                        }
+                }
+                // Wait for every peer. The Leader itself needs no round trip.
+                const auto required = ack_rtt_.size() / 2;
+                if (!required || samples.size() + 1 != ack_rtt_.size())
+                {
+                        return {};
+                }
+                std::ranges::sort(samples);
+                const auto slack = samples[required - 1] - *ack_rtt_[follower];
+                return std::clamp(slack / 2, std::chrono::milliseconds::zero(), ack_limit_);
+        }
+
         void NodeState::initialize_replication_progress(std::size_t node_count)
         {
+                if (ack_mode_ == AckMode::rtt)
+                {
+                        ack_rtt_.assign(node_count, std::nullopt);
+                }
                 next_index_.assign(node_count, static_cast<std::uint64_t>(log_.size()) + 1);
                 match_index_.assign(node_count, 0);
         }

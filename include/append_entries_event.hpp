@@ -13,6 +13,7 @@ namespace raftsim::events {
         class AppendEntriesRequestEvent;
         class AppendEntriesResponseEvent;
         class HeartbeatTimeoutEvent;
+        class AckTimeoutEvent;
 
         [[nodiscard]] bool send_heartbeat_timeout(
                 scheduler::Scheduler& scheduler,
@@ -43,6 +44,14 @@ namespace raftsim::events {
         );
         [[nodiscard]] bool handle_append_entries(const scheduler::Event& event);
 }
+
+class raftsim::events::AckTimeoutEvent final : public raftsim::scheduler::Event {
+public:
+        AckTimeoutEvent(raftsim::scheduler::SimTime deadline, const AppendEntriesRequestEvent& request) noexcept;
+        const raftsim::NodeId follower_id;
+        const raftsim::NodeId leader_id;
+        const std::uint64_t term;
+};
 
 class raftsim::events::HeartbeatTimeoutEvent final : public raftsim::scheduler::Event {
 public:
@@ -90,6 +99,8 @@ public:
         const std::uint64_t previous_term;
         const std::vector<raftsim::NodeState::LogEntry> entries;
         const std::uint64_t leader_commit;
+        std::chrono::milliseconds ack_delay{};
+        std::optional<raftsim::NodeState::AckFeedback> feedback;
 };
 
 class raftsim::events::AppendEntriesResponseEvent final : public raftsim::scheduler::Event {
@@ -114,4 +125,5 @@ public:
         const raftsim::NodeId follower_id;
         const bool success;
         const std::uint64_t match_index;
+        std::chrono::milliseconds request_elapsed{};
 };

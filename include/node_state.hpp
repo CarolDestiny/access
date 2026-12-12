@@ -2,6 +2,7 @@
 
 #include "types.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -12,6 +13,7 @@
 
 namespace raftsim {
         enum class NodeRole : std::uint8_t;
+        enum class AckMode : std::uint8_t;
         class NodeState;
 }
 
@@ -22,10 +24,24 @@ enum class raftsim::NodeRole : std::uint8_t
         leader
 };
 
+enum class raftsim::AckMode : std::uint8_t
+{
+        fixed,
+        rtt,
+        pressure,
+        quorum,
+        ranked,
+        cost,
+        joint,
+        direct
+};
+
 class raftsim::NodeState {
 public:
         struct LogEntry;
         struct PendingClientWrite;
+        struct PendingAck;
+        struct AckFeedback;
 
         [[nodiscard]] NodeRole role() const noexcept;
         [[nodiscard]] std::uint64_t current_term() const noexcept;
@@ -62,6 +78,43 @@ public:
         void record_client_write(PendingClientWrite write);
         [[nodiscard]] bool pop_pending_client_write() noexcept;
 
+        void configure_ack_delay(std::chrono::milliseconds limit, AckMode mode) noexcept;
+        void observe_queue(std::chrono::milliseconds now, std::chrono::milliseconds arrival) noexcept;
+        [[nodiscard]] std::optional<AckFeedback> ack_feedback(NodeId leader, NodeId follower, std::chrono::milliseconds now);
+        [[nodiscard]] const AckFeedback& accept_feedback(const AckFeedback& feedback) noexcept;
+        void observe_ack(NodeId follower, std::chrono::milliseconds elapsed);
+        [[nodiscard]] std::chrono::milliseconds ack_delay(NodeId follower) const;
+        [[nodiscard]] const std::optional<PendingAck>& pending_ack() const noexcept;
+        void set_pending_ack(std::optional<PendingAck> ack) noexcept;
+
+        struct AckFeedback {
+                std::uint64_t epoch{};
+                bool busy{};
+                bool stalled{};
+                std::uint64_t boundary{};
+                std::uint64_t highest_other{};
+                std::optional<bool> priority{};
+                std::optional<bool> severe{};
+
+                std::optional<bool> joint{};
+                std::uint64_t highest{};
+                bool top_pair{};
+
+                [[nodiscard]] std::uint64_t shared_suffix(std::uint64_t index) const noexcept;
+                [[nodiscard]] int utility(std::uint64_t index) const noexcept;
+                [[nodiscard]] bool expedite(std::uint64_t index) const noexcept;
+
+                [[nodiscard]] std::uint64_t gain(std::uint64_t index) const noexcept;
+        };
+        struct PendingAck {
+                std::uint64_t term;
+                NodeId leader;
+                std::uint64_t match_index;
+                std::chrono::milliseconds deadline;
+                std::chrono::milliseconds request_sent;
+                std::chrono::milliseconds request_processed;
+                unsigned count;
+        };
         struct LogEntry {
                 std::uint64_t term{};
                 std::string command;
@@ -86,4 +139,15 @@ private:
         std::vector<std::uint64_t> match_index_;
         std::optional<NodeId> leader_hint_;
         std::deque<PendingClientWrite> pending_client_writes_;
+        std::optional<PendingAck> pending_ack_;
+        std::chrono::milliseconds ack_limit_{};
+        AckMode ack_mode_{AckMode::fixed};
+        [[nodiscard]] bool uses_cost() const noexcept;
+        [[nodiscard]] bool uses_pressure() const noexcept;
+        std::optional<std::chrono::milliseconds> last_busy_;
+        std::optional<std::chrono::milliseconds> last_severe_;
+        std::optional<std::chrono::milliseconds> pending_since_;
+        std::uint64_t observed_commit_{};
+        AckFeedback feedback_;
+        std::vector<std::optional<std::chrono::milliseconds>> ack_rtt_;
 };
