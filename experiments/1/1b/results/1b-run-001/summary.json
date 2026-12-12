@@ -1,0 +1,68 @@
+{
+  "5": {
+    "ingress_to_append_ms": {
+      "p50": 5,
+      "p95": 7
+    },
+    "append_to_commit_ms": {
+      "p50": 9,
+      "p95": 10
+    },
+    "commit_to_follower_ms": {
+      "p50": 6,
+      "p95": 10
+    },
+    "ingress_to_commit_ms": {
+      "p50": 14,
+      "p95": 16
+    },
+    "ingress_to_follower_ms": {
+      "p50": 20,
+      "p95": 24
+    }
+  },
+  "50": {
+    "ingress_to_append_ms": {
+      "p50": 50,
+      "p95": 52
+    },
+    "append_to_commit_ms": {
+      "p50": 9,
+      "p95": 11
+    },
+    "commit_to_follower_ms": {
+      "p50": 51,
+      "p95": 57
+    },
+    "ingress_to_commit_ms": {
+      "p50": 59,
+      "p95": 62
+    },
+    "ingress_to_follower_ms": {
+      "p50": 110,
+      "p95": 118
+    }
+  },
+  "paired_delta_ms": {
+    "ingress_to_append_ms": {
+      "p50": 45,
+      "p95": 48
+    },
+    "append_to_commit_ms": {
+      "p50": 0,
+      "p95": 3
+    },
+    "commit_to_follower_ms": {
+      "p50": 45,
+      "p95": 51
+    },
+    "ingress_to_commit_ms": {
+      "p50": 45,
+      "p95": 49
+    },
+    "ingress_to_follower_ms": {
+      "p50": 90,
+      "p95": 99
+    }
+  }
+}
