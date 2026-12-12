@@ -30,6 +30,7 @@ public:
         [[nodiscard]] bool exec(RaftValidationResult& out);
         [[nodiscard]] bool exec(SimulationResult& out);
         void set_event_observer(scheduler::ScheduleObserver* observer) noexcept;
+        void limit_node_events(unsigned limit, unsigned boosted_limit);
 
 private:
         friend struct SimulatorTestAccess;

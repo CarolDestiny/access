@@ -72,6 +72,43 @@ namespace {
                 check(scheduler.now() == SimTime{500}, "current-time event does not advance clock");
         }
 
+        void check_capacity_fifo_and_independent_budgets()
+        {
+                Scheduler scheduler;
+                scheduler.limit_nodes(2, 1, [](const Event& event) { return tag_of(event) >= 10 ? 1 : 0; }, {}, 0);
+                std::unique_ptr<Event> event;
+                check(scheduler.schedule(event_at(SimTime{3}, 0)), "schedule first node-0 arrival");
+                check(scheduler.schedule(event_at(SimTime{3}, 1)), "schedule second node-0 arrival");
+                check(scheduler.schedule(event_at(SimTime{3}, 10)), "schedule node-1 arrival");
+                check(scheduler.schedule(event_at(SimTime{4}, 2)), "schedule newer node-0 arrival");
+                check(scheduler.pop_next(event) && tag_of(*event) == 0 && scheduler.now() == SimTime{3}, "first node-0 service");
+                check(scheduler.pop_next(event) && tag_of(*event) == 10 && scheduler.now() == SimTime{3}, "node-1 budget is independent");
+                check(scheduler.pop_next(event) && tag_of(*event) == 1 && event->at == SimTime{3} &&
+                        event->capacity_service == SimTime{4} && scheduler.now() == SimTime{4}, "queued event retains arrival and gets the next slot");
+                check(scheduler.pop_next(event) && tag_of(*event) == 2 && scheduler.now() == SimTime{5}, "new arrivals do not jump the queue");
+                check(!scheduler.pop_next(event), "capacity queues are empty");
+        }
+
+        void check_capacity_boost_stays_on_selected_node()
+        {
+                Scheduler scheduler;
+                int leader = 0;
+                scheduler.limit_nodes(2, 1, [](const Event& event) { return tag_of(event) >= 10 ? 1 : 0; },
+                        [&leader] { return leader; }, 2);
+                std::unique_ptr<Event> event;
+                check(scheduler.schedule(event_at(SimTime{999}, 0)), "schedule pre-boost first arrival");
+                check(scheduler.schedule(event_at(SimTime{999}, 1)), "schedule pre-boost queued arrival");
+                check(scheduler.schedule(event_at(SimTime{1000}, 2)), "schedule boost-time node-0 arrival");
+                check(scheduler.schedule(event_at(SimTime{1000}, 10)), "schedule boost-time node-1 arrival");
+                check(scheduler.schedule(event_at(SimTime{1000}, 11)), "schedule second node-1 arrival");
+                check(scheduler.pop_next(event) && tag_of(*event) == 0 && scheduler.now() == SimTime{999}, "no boost before intervention");
+                check(scheduler.pop_next(event) && tag_of(*event) == 1 && scheduler.now() == SimTime{1000}, "boost time drains the queued head first");
+                leader = 1;
+                check(scheduler.pop_next(event) && tag_of(*event) == 2 && scheduler.now() == SimTime{1000}, "boost remains on original node");
+                check(scheduler.pop_next(event) && tag_of(*event) == 10 && scheduler.now() == SimTime{1000}, "node-1 keeps original limit");
+                check(scheduler.pop_next(event) && tag_of(*event) == 11 && scheduler.now() == SimTime{1001}, "boost does not follow the new leader");
+        }
+
         void check_null_event_is_rejected()
         {
                 Scheduler scheduler;
@@ -100,6 +137,8 @@ int main()
         {
                 check_order_and_time_progression();
                 check_scheduling_at_current_time();
+                check_capacity_fifo_and_independent_budgets();
+                check_capacity_boost_stays_on_selected_node();
                 check_null_event_is_rejected();
                 check_past_event_is_rejected_without_mutation();
                 return 0;

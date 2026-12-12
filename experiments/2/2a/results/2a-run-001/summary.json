@@ -1,0 +1,1223 @@
+{
+  "binary_sha256": "6644003c920c4047f625d0f08e5f40e56ac8d5c3f320e2ea57e4bb27ab59a524",
+  "script_sha256": "7bbaa4ec77ee177aad946af2e85b5c81bb8e11288057773341fdb6040d19e602",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.7",
+  "window": {
+    "start_ms": 1000,
+    "end_ms_exclusive": 6000,
+    "width_ms": 100
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "included_pairs": 20,
+  "excluded_pairs": 0,
+  "runs": [
+    {
+      "seed": 1,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 2,
+      "elections": [
+        [
+          165,
+          2
+        ]
+      ],
+      "config": "configs/001-idle.json",
+      "config_sha256": "5d3ad37161f95d4c8e87619ddaa03d4a154bd1e8245067034aed547de643235c",
+      "log": "logs/001-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 1,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 2,
+      "elections": [
+        [
+          165,
+          2
+        ]
+      ],
+      "config": "configs/001-write.json",
+      "config_sha256": "c9aab05a9fffe60b0057c53eabb4402c74e32a393d8dd36ed051370f7b512c30",
+      "log": "logs/001-write.log",
+      "paired": true
+    },
+    {
+      "seed": 2,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          213,
+          4
+        ]
+      ],
+      "config": "configs/002-idle.json",
+      "config_sha256": "97bcbf0d27e70df81cc18271112121fe9361c8ab1560f70cc54a233ba84c1a22",
+      "log": "logs/002-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 2,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          213,
+          4
+        ]
+      ],
+      "config": "configs/002-write.json",
+      "config_sha256": "124e851208802d564c2017d4fbfb466e0c3df8c67c833276b928536f45b7bd7c",
+      "log": "logs/002-write.log",
+      "paired": true
+    },
+    {
+      "seed": 3,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 2,
+      "elections": [
+        [
+          196,
+          2
+        ]
+      ],
+      "config": "configs/003-idle.json",
+      "config_sha256": "6b12b72e3e26d4623bca964811d43c8f66da525219312ec14d9ec0fba16b6cba",
+      "log": "logs/003-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 3,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 2,
+      "elections": [
+        [
+          196,
+          2
+        ]
+      ],
+      "config": "configs/003-write.json",
+      "config_sha256": "081e68af139082e02f46b695ff2dba50756c213cef77843ecc7be56e6e8b0c4d",
+      "log": "logs/003-write.log",
+      "paired": true
+    },
+    {
+      "seed": 4,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 2,
+      "elections": [
+        [
+          226,
+          2
+        ]
+      ],
+      "config": "configs/004-idle.json",
+      "config_sha256": "ee190513be206e7b0d676c0fca285d99e6b7a5214503c6897137e2e053db291d",
+      "log": "logs/004-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 4,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 2,
+      "elections": [
+        [
+          226,
+          2
+        ]
+      ],
+      "config": "configs/004-write.json",
+      "config_sha256": "edf37141a6db640e70bf9218e764e36cc38696c06787e2de0b7596dddd9c7cfc",
+      "log": "logs/004-write.log",
+      "paired": true
+    },
+    {
+      "seed": 5,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          168,
+          4
+        ]
+      ],
+      "config": "configs/005-idle.json",
+      "config_sha256": "ab97ba9ecd6a5d93700bd6916de4cb7889b4088a18b68774279f483c950cbedc",
+      "log": "logs/005-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 5,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          168,
+          4
+        ]
+      ],
+      "config": "configs/005-write.json",
+      "config_sha256": "a00233efb6cc2c71918931a4c0848552ac01be53b58e12ae4052926c0a1ff28f",
+      "log": "logs/005-write.log",
+      "paired": true
+    },
+    {
+      "seed": 6,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          170,
+          4
+        ]
+      ],
+      "config": "configs/006-idle.json",
+      "config_sha256": "e7574a36752d1deb0a565fdeb46fc0a5d6d20caa952bacfd8e0836a71a08ff9b",
+      "log": "logs/006-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 6,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          170,
+          4
+        ]
+      ],
+      "config": "configs/006-write.json",
+      "config_sha256": "44323c402c0b8b1abcbadd6da9055994113835edb3a87777dec32504308d4f4f",
+      "log": "logs/006-write.log",
+      "paired": true
+    },
+    {
+      "seed": 7,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 3,
+      "elections": [
+        [
+          217,
+          3
+        ]
+      ],
+      "config": "configs/007-idle.json",
+      "config_sha256": "f8d9f64796f298e780f383d5a09d2986d191e5b45bde2be11dc0d56fe7d96219",
+      "log": "logs/007-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 7,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 3,
+      "elections": [
+        [
+          217,
+          3
+        ]
+      ],
+      "config": "configs/007-write.json",
+      "config_sha256": "20700b9bcc4099d987f77fd6a29f5715507f23da6549868344a7b4c7110782f2",
+      "log": "logs/007-write.log",
+      "paired": true
+    },
+    {
+      "seed": 8,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 3,
+      "elections": [
+        [
+          187,
+          3
+        ]
+      ],
+      "config": "configs/008-idle.json",
+      "config_sha256": "87c5d99acc3882b07774d7351ecd60ec2250628ecbc85bb739d68a149afbcf1e",
+      "log": "logs/008-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 8,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 3,
+      "elections": [
+        [
+          187,
+          3
+        ]
+      ],
+      "config": "configs/008-write.json",
+      "config_sha256": "9e2ce32e5cb3d6b7e8ca63b5ba71d4ff8bc47e0caf123443d61173b459ad5b55",
+      "log": "logs/008-write.log",
+      "paired": true
+    },
+    {
+      "seed": 9,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 3,
+      "elections": [
+        [
+          163,
+          3
+        ]
+      ],
+      "config": "configs/009-idle.json",
+      "config_sha256": "a8ba65174afc2045e37858d5de39e7587622f59035e506effc432d12f8261536",
+      "log": "logs/009-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 9,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 3,
+      "elections": [
+        [
+          163,
+          3
+        ]
+      ],
+      "config": "configs/009-write.json",
+      "config_sha256": "7c197c7c9405663433c63b687d2172cbba358a6b842120c984544cb2a888aece",
+      "log": "logs/009-write.log",
+      "paired": true
+    },
+    {
+      "seed": 10,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          189,
+          4
+        ]
+      ],
+      "config": "configs/010-idle.json",
+      "config_sha256": "26ec89e7ee404a3a91b6e14367ffc0cfdf26f40fb2a7c3ce3d911b801ebe4b9b",
+      "log": "logs/010-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 10,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          189,
+          4
+        ]
+      ],
+      "config": "configs/010-write.json",
+      "config_sha256": "5b0e353bbccabcf8b395dfbe7fa1366cffb8d167db1a80404b05776d6789f1c6",
+      "log": "logs/010-write.log",
+      "paired": true
+    },
+    {
+      "seed": 11,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 0,
+      "elections": [
+        [
+          183,
+          0
+        ]
+      ],
+      "config": "configs/011-idle.json",
+      "config_sha256": "ecb50aa96453022bf88e32ce30ae59849426fa60fc47de113b9065f099ca6653",
+      "log": "logs/011-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 11,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 0,
+      "elections": [
+        [
+          183,
+          0
+        ]
+      ],
+      "config": "configs/011-write.json",
+      "config_sha256": "c6f9efce031ae799f8d7f1758e396d5241daa67a8f58b358664193a51670cc66",
+      "log": "logs/011-write.log",
+      "paired": true
+    },
+    {
+      "seed": 12,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 0,
+      "elections": [
+        [
+          187,
+          0
+        ]
+      ],
+      "config": "configs/012-idle.json",
+      "config_sha256": "e42c1d6b4614456330a854743efed8fe96b146efff212c26fec7fe62d36e4d8f",
+      "log": "logs/012-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 12,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 0,
+      "elections": [
+        [
+          187,
+          0
+        ]
+      ],
+      "config": "configs/012-write.json",
+      "config_sha256": "b3f1cb896b1a7e7de4ea5d4fbfbc267d07f0ad4fb63bfbbbd33c97c2ec079dc5",
+      "log": "logs/012-write.log",
+      "paired": true
+    },
+    {
+      "seed": 13,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 1,
+      "elections": [
+        [
+          166,
+          1
+        ]
+      ],
+      "config": "configs/013-idle.json",
+      "config_sha256": "16d7cf9ed328f42ee4ad3b5eeb45d04c5208416aaf8aaeb8f93c5e83cc300304",
+      "log": "logs/013-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 13,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 1,
+      "elections": [
+        [
+          166,
+          1
+        ]
+      ],
+      "config": "configs/013-write.json",
+      "config_sha256": "fcbefd4043ae8a4090ca42752e48bfad308837b0fc4352eed7fac53cba9d36f9",
+      "log": "logs/013-write.log",
+      "paired": true
+    },
+    {
+      "seed": 14,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          165,
+          4
+        ]
+      ],
+      "config": "configs/014-idle.json",
+      "config_sha256": "e81d1c83f89a922c51ecacd9632adf5fbf56e83c6c2ad208aba8d60a04c432b3",
+      "log": "logs/014-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 14,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          165,
+          4
+        ]
+      ],
+      "config": "configs/014-write.json",
+      "config_sha256": "284d3ce7ebf07e5099488d2007e8a5638303a1e8f2019c9bd62c1b76dca1b5c8",
+      "log": "logs/014-write.log",
+      "paired": true
+    },
+    {
+      "seed": 15,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 1,
+      "elections": [
+        [
+          175,
+          1
+        ]
+      ],
+      "config": "configs/015-idle.json",
+      "config_sha256": "0fc93b0c29e4e67101fae8fe77173ad3e5bfac95a1cf56b6e372d798a696b0c0",
+      "log": "logs/015-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 15,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 1,
+      "elections": [
+        [
+          175,
+          1
+        ]
+      ],
+      "config": "configs/015-write.json",
+      "config_sha256": "3ccabf307da1a194950a782780b257f4f8d48d97ad2cb931ae7a8171f06cc839",
+      "log": "logs/015-write.log",
+      "paired": true
+    },
+    {
+      "seed": 16,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          167,
+          4
+        ]
+      ],
+      "config": "configs/016-idle.json",
+      "config_sha256": "5034a9ebebaab71aef9ac2a2daa868925a28005db7f9031455c1e6ce12a8a7ca",
+      "log": "logs/016-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 16,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          167,
+          4
+        ]
+      ],
+      "config": "configs/016-write.json",
+      "config_sha256": "93441d5612e0402cfaea34b56e527d7872d425d261e4c521b3ec93e2520f3b14",
+      "log": "logs/016-write.log",
+      "paired": true
+    },
+    {
+      "seed": 17,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 2,
+      "elections": [
+        [
+          161,
+          2
+        ]
+      ],
+      "config": "configs/017-idle.json",
+      "config_sha256": "976779735e4e93dcb8c91dc3a89b05995dea108025e74c5a4d6230efc99c34da",
+      "log": "logs/017-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 17,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 2,
+      "elections": [
+        [
+          161,
+          2
+        ]
+      ],
+      "config": "configs/017-write.json",
+      "config_sha256": "9bbc711f2b6af74d5d6eeb8407b19e560fb725890468047c8aa3a5a7dd7cadc8",
+      "log": "logs/017-write.log",
+      "paired": true
+    },
+    {
+      "seed": 18,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 4,
+      "elections": [
+        [
+          169,
+          4
+        ]
+      ],
+      "config": "configs/018-idle.json",
+      "config_sha256": "d2f60902fe8d14abbdfc21690cdf4af756eeff71e7af7b951119304e6062b012",
+      "log": "logs/018-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 18,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 4,
+      "elections": [
+        [
+          169,
+          4
+        ]
+      ],
+      "config": "configs/018-write.json",
+      "config_sha256": "f308f3a72e6bfebfff1aa76ab0f3ed35ff7b020da1b97f087db170e0d652cfec",
+      "log": "logs/018-write.log",
+      "paired": true
+    },
+    {
+      "seed": 19,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 1,
+      "elections": [
+        [
+          190,
+          1
+        ]
+      ],
+      "config": "configs/019-idle.json",
+      "config_sha256": "1118b62d1aac1c1a41189c72c4b6515b78875dead78174a56c1a105c994f8f23",
+      "log": "logs/019-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 19,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 1,
+      "elections": [
+        [
+          190,
+          1
+        ]
+      ],
+      "config": "configs/019-write.json",
+      "config_sha256": "dde14d1309da0de1c9c274eba14a4817fc500396c4a0162dfb3b5036106ce979",
+      "log": "logs/019-write.log",
+      "paired": true
+    },
+    {
+      "seed": 20,
+      "mode": "idle",
+      "writes": 0,
+      "stable_leader": 1,
+      "elections": [
+        [
+          193,
+          1
+        ]
+      ],
+      "config": "configs/020-idle.json",
+      "config_sha256": "e8cfe0eeaacce557d100697fcdda6d787f5b8a5a3886951a44990728bafcb4fb",
+      "log": "logs/020-idle.log",
+      "paired": true
+    },
+    {
+      "seed": 20,
+      "mode": "write",
+      "writes": 600,
+      "stable_leader": 1,
+      "elections": [
+        [
+          193,
+          1
+        ]
+      ],
+      "config": "configs/020-write.json",
+      "config_sha256": "8309c4831df8d6218fcd23be60586f0e8ff31165d6493792505c03f665e245e6",
+      "log": "logs/020-write.log",
+      "paired": true
+    }
+  ],
+  "metrics": [
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "handled_events",
+      "node_runs": 20,
+      "mean": 10.003,
+      "peak": 13
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "client_write",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "inline_client_write",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "heartbeat_timer",
+      "node_runs": 20,
+      "mean": 2.0,
+      "peak": 2
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "election_timer",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "vote_request",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "vote_response",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "append_empty_received",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "append_data_received",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "append_response",
+      "node_runs": 20,
+      "mean": 8.003,
+      "peak": 11
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "append_response_advancing_commit",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "append_empty_sent",
+      "node_runs": 20,
+      "mean": 8.0,
+      "peak": 8
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "append_data_sent",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "entries_sent",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "entries_received",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "entries_appended",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "leader",
+      "metric": "leader_entries_committed",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "handled_events",
+      "node_runs": 80,
+      "mean": 1.99975,
+      "peak": 3
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "client_write",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "inline_client_write",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "heartbeat_timer",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "election_timer",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "vote_request",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "vote_response",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "append_empty_received",
+      "node_runs": 80,
+      "mean": 1.99975,
+      "peak": 3
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "append_data_received",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "append_response",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "append_response_advancing_commit",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "append_empty_sent",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "append_data_sent",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "entries_sent",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "entries_received",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "entries_appended",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "idle",
+      "role": "follower",
+      "metric": "leader_entries_committed",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "handled_events",
+      "node_runs": 20,
+      "mean": 204.118,
+      "peak": 342
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "client_write",
+      "node_runs": 20,
+      "mean": 10.0,
+      "peak": 10
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "inline_client_write",
+      "node_runs": 20,
+      "mean": 1.0,
+      "peak": 10
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "heartbeat_timer",
+      "node_runs": 20,
+      "mean": 2.0,
+      "peak": 2
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "election_timer",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "vote_request",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "vote_response",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "append_empty_received",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "append_data_received",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "append_response",
+      "node_runs": 20,
+      "mean": 192.118,
+      "peak": 330
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "append_response_advancing_commit",
+      "node_runs": 20,
+      "mean": 9.998999999999999,
+      "peak": 11
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "append_empty_sent",
+      "node_runs": 20,
+      "mean": 1.182,
+      "peak": 8
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "append_data_sent",
+      "node_runs": 20,
+      "mean": 190.93,
+      "peak": 325
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "entries_sent",
+      "node_runs": 20,
+      "mean": 209.20299999999997,
+      "peak": 353
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "entries_received",
+      "node_runs": 20,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "entries_appended",
+      "node_runs": 20,
+      "mean": 10.0,
+      "peak": 10
+    },
+    {
+      "mode": "write",
+      "role": "leader",
+      "metric": "leader_entries_committed",
+      "node_runs": 20,
+      "mean": 9.998999999999999,
+      "peak": 11
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "handled_events",
+      "node_runs": 80,
+      "mean": 48.0295,
+      "peak": 124
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "client_write",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "inline_client_write",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "heartbeat_timer",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "election_timer",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "vote_request",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "vote_response",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "append_empty_received",
+      "node_runs": 80,
+      "mean": 0.2955,
+      "peak": 3
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "append_data_received",
+      "node_runs": 80,
+      "mean": 47.733999999999995,
+      "peak": 124
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "append_response",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "append_response_advancing_commit",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "append_empty_sent",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "append_data_sent",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "entries_sent",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "entries_received",
+      "node_runs": 80,
+      "mean": 52.30125,
+      "peak": 130
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "entries_appended",
+      "node_runs": 80,
+      "mean": 10.00325,
+      "peak": 11
+    },
+    {
+      "mode": "write",
+      "role": "follower",
+      "metric": "leader_entries_committed",
+      "node_runs": 80,
+      "mean": 0.0,
+      "peak": 0
+    }
+  ]
+}

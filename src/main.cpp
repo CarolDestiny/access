@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -53,6 +54,8 @@ namespace {
                              "  -c, --config <path>  Read this configuration (default: ./scenarios.json).\n"
                              "  --scenario <name>    Run only this scenario; do not write result.json.\n"
                              "  --event-log <path>   Write the selected run's detailed event log. Requires --scenario.\n"
+                             "  --events-per-ms N   Limit each node to N dispatches per simulated ms. Requires --scenario.\n"
+                             "  --boost-leader N    At 1000 ms, raise the current Leader node's limit to N. Requires --events-per-ms.\n"
                              "  -h, --help           Show this help without running the simulation.\n\n"
                              "Exit status: 0 if all selected checks pass; 1 on failed checks or errors.\n"
                              "A completed baseline still writes its results when checks fail.\n"
@@ -72,7 +75,8 @@ namespace {
                         (run.name != "network_partition" || run.result.logs_consistent_after_heal);
         }
 
-        [[nodiscard]] bool run_scenario(ScenarioRun& run, raftsim::EventLog* event_log = nullptr)
+        [[nodiscard]] bool run_scenario(ScenarioRun& run, raftsim::EventLog* event_log = nullptr,
+                unsigned node_limit = 0, unsigned boosted_limit = 0)
         {
                 raftsim::Simulator simulator;
                 simulator.set_event_observer(event_log);
@@ -80,6 +84,10 @@ namespace {
                 {
                         std::cerr << "Failed to initialize scenario: " << run.name << '\n';
                         return false;
+                }
+                if (node_limit)
+                {
+                        simulator.limit_node_events(node_limit, boosted_limit);
                 }
                 std::string trace;
                 {
@@ -190,7 +198,7 @@ namespace {
                 return true;
         }
 
-        int run_selected(std::string_view selected, std::string_view event_log_path)
+        int run_selected(std::string_view selected, std::string_view event_log_path, unsigned node_limit, unsigned boosted_limit)
         {
                 if (!selected.empty())
                 {
@@ -224,7 +232,7 @@ namespace {
                                 }
                                 event_log.emplace(log_output);
                         }
-                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr);
+                        const bool completed = run_scenario(run, event_log ? &*event_log : nullptr, node_limit, boosted_limit);
                         if (event_log)
                         {
                                 log_output.close();
@@ -290,6 +298,7 @@ int main(int argc, char* argv[])
         std::string_view config_path = "scenarios.json";
         std::string_view selected;
         std::string_view event_log_path;
+        unsigned node_limit{}, boosted_limit{};
         for (int i = 1; i < argc; ++i)
         {
                 const std::string_view arg = argv[i];
@@ -300,6 +309,19 @@ int main(int argc, char* argv[])
                 }
                 const bool config = arg == "-c" || arg == "--config";
                 const bool log = arg == "--event-log";
+                if (arg == "--events-per-ms" || arg == "--boost-leader")
+                {
+                        const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
+                        auto& limit = arg == "--events-per-ms" ? node_limit : boosted_limit;
+                        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), limit);
+                        if (error != std::errc{} || end != value.data() + value.size() || !limit)
+                        {
+                                std::cerr << arg << " requires a positive integer\n";
+                                return 1;
+                        }
+                        ++i;
+                        continue;
+                }
                 if (!config && !log && arg != "--scenario")
                 {
                         std::cerr << "Unknown argument: " << arg << " (see --help)\n";
@@ -320,11 +342,16 @@ int main(int argc, char* argv[])
                 std::cerr << "--event-log requires --scenario\n";
                 return 1;
         }
+        if ((node_limit && selected.empty()) || (boosted_limit && (!node_limit || boosted_limit <= node_limit)))
+        {
+                std::cerr << "--events-per-ms requires --scenario; --boost-leader must exceed --events-per-ms\n";
+                return 1;
+        }
         if (!raftsim::config::onload({.path = std::string{config_path}}))
         {
                 return 1;
         }
-        const auto status = run_selected(selected, event_log_path);
+        const auto status = run_selected(selected, event_log_path, node_limit, boosted_limit);
         (void)raftsim::config::unload();
         return status;
 }

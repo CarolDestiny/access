@@ -351,6 +351,33 @@ namespace raftsim {
                 event_observer_ = observer;
         }
 
+        void Simulator::limit_node_events(unsigned limit, unsigned boosted_limit)
+        {
+                scheduler_.limit_nodes(nodes_.size(), limit, [](const scheduler::Event& event) -> int
+                {
+                        const auto recipient = [&event]<typename Message>(const NodeId Message::* member)
+                        {
+                                const auto* message = dynamic_cast<const Message*>(&event);
+                                return message ? message->*member : NodeId{-1};
+                        };
+                        switch (event.id)
+                        {
+                                case scheduler::EventId::election_timeout: return recipient(&events::ElectionTimeoutEvent::node);
+                                case scheduler::EventId::request_vote_request: return recipient(&events::RequestVoteRequestEvent::target_id);
+                                case scheduler::EventId::request_vote_response: return recipient(&events::RequestVoteResponseEvent::candidate_id);
+                                case scheduler::EventId::append_entries_request: return recipient(&events::AppendEntriesRequestEvent::follower_id);
+                                case scheduler::EventId::append_entries_response: return recipient(&events::AppendEntriesResponseEvent::leader_id);
+                                case scheduler::EventId::heartbeat_timeout: return recipient(&events::HeartbeatTimeoutEvent::leader_id);
+                                case scheduler::EventId::client_write: return recipient(&events::ClientWriteEvent::target_id);
+                                default: return -1;
+                        }
+                }, [this]
+                {
+                        NodeId leader{};
+                        return find_live_leader(leader) ? leader : NodeId{-1};
+                }, boosted_limit);
+        }
+
         bool Simulator::exec(RaftValidationResult& out)
         {
                 SimulationResult result;

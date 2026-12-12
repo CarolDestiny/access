@@ -1,0 +1,10 @@
+{
+  "base_commit": "bd0033606e4b8d2d22206da6d3bd7c1ed35f85a7",
+  "batch": "2b-run-001",
+  "build": "MinGW-w64 GCC 16.2.0, CMake 4.4.2, Ninja Debug; nlohmann_json CMake package from vcpkg",
+  "invocation": "python -I experiments/2/2b/run.py build/exp2a-cmake/raftsim.exe build/exp2b-run-001 --reference-2a experiments/2/2a/archives/2a-run-001.zip",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.7",
+  "reference_2a_zip_sha256": "b24bcf8fa7f8b4b4a674577bceec780d7eba6652a9325aa4a210b69df1df8e7e",
+  "source_snapshot": "Working-tree source and tests including zero-write support and the 2B capacity model"
+}

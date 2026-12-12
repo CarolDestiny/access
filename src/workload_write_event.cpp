@@ -102,7 +102,7 @@ namespace raftsim::events {
                 std::mt19937_64 random{event->seed ^ event->request_id};
                 std::uniform_int_distribution<std::size_t> choose{0, candidates.size() - 1};
                 const auto target = candidates[choose(random)];
-                if (target == client_node)
+                if (target == client_node && !event->scheduler->capacity_limited())
                 {
                         if (event->scheduler->observer())
                         {

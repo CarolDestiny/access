@@ -98,10 +98,14 @@ namespace raftsim {
                 {
                         before_.push_back({node.role(), node.current_term(), node.commit_index(), node.log().size()});
                 }
-                print_time(event.at);
+                print_time(event.capacity_service.value_or(event.at));
                 output_ << "  process " << handled_ << " | event #" << event.sequence << ' '
                         << describe(event) << " (scheduled=" << event.at.count() << "ms, enqueued="
                         << event.enqueued_at.count() << "ms, queue_delay=" << (event.at - event.enqueued_at).count() << "ms";
+                if (event.capacity_service)
+                {
+                        output_ << ", capacity_wait=" << (*event.capacity_service - event.at).count() << "ms";
+                }
                 if (event.parent_sequence)
                 {
                         output_ << ", parent=#" << *event.parent_sequence;

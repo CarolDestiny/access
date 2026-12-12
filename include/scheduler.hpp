@@ -2,6 +2,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -76,6 +78,7 @@ struct raftsim::scheduler::Event {
         std::uint64_t sequence{};
         std::optional<std::uint64_t> parent_sequence;
         SimTime enqueued_at{};
+        std::optional<SimTime> capacity_service;
 };
 
 class raftsim::scheduler::ScheduleObserver {
@@ -96,7 +99,10 @@ public:
         }
 
         [[nodiscard]] bool schedule(EventPtr event);
-        [[nodiscard]] bool pop_next(EventPtr& out) noexcept;
+        [[nodiscard]] bool pop_next(EventPtr& out);
+        void limit_nodes(std::size_t count, unsigned limit, std::function<int(const Event&)> recipient,
+                std::function<int()> leader, unsigned boosted_limit);
+        [[nodiscard]] bool capacity_limited() const noexcept;
         [[nodiscard]] SimTime now() const noexcept;
         [[nodiscard]] std::mt19937_64& network_random() noexcept;
         void set_observer(ScheduleObserver* observer) noexcept;
@@ -105,6 +111,23 @@ public:
 
 private:
         struct LaterEvent;
+        struct NodeQueue;
+
+        struct NodeQueue {
+                NodeQueue() = default;
+                NodeQueue(const NodeQueue&) = delete;
+                NodeQueue& operator=(const NodeQueue&) = delete;
+                NodeQueue(NodeQueue&&) noexcept = default;
+                NodeQueue& operator=(NodeQueue&&) noexcept = default;
+
+                std::deque<EventPtr> waiting;
+                SimTime used_at{};
+                unsigned used{};
+        };
+
+        [[nodiscard]] unsigned node_limit(std::size_t node) const noexcept;
+        void pop_arrival(EventPtr& out);
+        void take_service(std::size_t node, EventPtr& out);
 
         struct LaterEvent {
                 [[nodiscard]] bool operator()(const EventPtr& lhs, const EventPtr& rhs) const noexcept;
@@ -116,4 +139,11 @@ private:
         std::mt19937_64 network_random_;
         ScheduleObserver* observer_{};
         std::optional<std::uint64_t> last_popped_sequence_;
+        std::vector<NodeQueue> node_queues_;
+        std::function<int(const Event&)> recipient_;
+        std::function<int()> leader_;
+        std::optional<std::size_t> boosted_node_;
+        unsigned limit_{};
+        unsigned boosted_limit_{};
+        bool boost_checked_{};
 };

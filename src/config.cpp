@@ -599,10 +599,6 @@ namespace raftsim::config {
                                 }
                                 const auto writes_path = workload_path + ".writes";
                                 const auto writes = read_unsigned(require_field(workload, "writes", writes_path), writes_path);
-                                if (writes == 0)
-                                {
-                                        throw std::runtime_error(writes_path + ": expected a positive write count");
-                                }
                                 parsed_writes.emplace(name, writes);
 
                                 const auto interval_path = workload_path + ".interval_ms";
