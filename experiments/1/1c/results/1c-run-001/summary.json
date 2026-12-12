@@ -1,0 +1,123 @@
+{
+  "input_sha256": "42a526a3c91d119343436c73081367c45eb80773cca6129380543dc5e28e0b6c",
+  "steady_window_ms": [
+    1210,
+    2010
+  ],
+  "groups": {
+    "leader_commit": {
+      "5": {
+        "steady_mean": 1.3744375,
+        "early_mean": 1.368375,
+        "late_mean": 1.3805,
+        "peak": 2,
+        "wait_task_ms": 1375.25,
+        "drain_ms": 13.75
+      },
+      "50": {
+        "steady_mean": 5.9101875,
+        "early_mean": 5.90475,
+        "late_mean": 5.915625,
+        "peak": 7,
+        "wait_task_ms": 5912.95,
+        "drain_ms": 58.75
+      }
+    },
+    "follower_commit": {
+      "5": {
+        "steady_mean": 2.020375,
+        "early_mean": 2.019375,
+        "late_mean": 2.021375,
+        "peak": 3.1,
+        "wait_task_ms": 2063.4,
+        "drain_ms": 61.4
+      },
+      "50": {
+        "steady_mean": 11.0898125,
+        "early_mean": 11.136375,
+        "late_mean": 11.04325,
+        "peak": 12.8,
+        "wait_task_ms": 11116.1,
+        "drain_ms": 110.2
+      }
+    }
+  },
+  "paired_delta": {
+    "leader_commit": {
+      "steady_mean": {
+        "mean": 4.53575,
+        "min": 4.501250000000001,
+        "max": 4.57375,
+        "positive": 20
+      },
+      "early_mean": {
+        "mean": 4.536375,
+        "min": 4.47,
+        "max": 4.6049999999999995,
+        "positive": 20
+      },
+      "late_mean": {
+        "mean": 4.535125,
+        "min": 4.4575,
+        "max": 4.6375,
+        "positive": 20
+      },
+      "peak": {
+        "mean": 5,
+        "min": 5,
+        "max": 5,
+        "positive": 20
+      },
+      "wait_task_ms": {
+        "mean": 4537.7,
+        "min": 4503,
+        "max": 4574,
+        "positive": 20
+      },
+      "drain_ms": {
+        "mean": 45,
+        "min": 41,
+        "max": 48,
+        "positive": 20
+      }
+    },
+    "follower_commit": {
+      "steady_mean": {
+        "mean": 9.0694375,
+        "min": 8.955,
+        "max": 9.12375,
+        "positive": 20
+      },
+      "early_mean": {
+        "mean": 9.117,
+        "min": 8.9475,
+        "max": 9.219999999999999,
+        "positive": 20
+      },
+      "late_mean": {
+        "mean": 9.021875,
+        "min": 8.9375,
+        "max": 9.17,
+        "positive": 20
+      },
+      "peak": {
+        "mean": 9.7,
+        "min": 8,
+        "max": 10,
+        "positive": 20
+      },
+      "wait_task_ms": {
+        "mean": 9052.7,
+        "min": 8944,
+        "max": 9148,
+        "positive": 20
+      },
+      "drain_ms": {
+        "mean": 48.8,
+        "min": 42,
+        "max": 93,
+        "positive": 20
+      }
+    }
+  }
+}
